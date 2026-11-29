@@ -22,4 +22,4 @@ Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-HSR-Adapter/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-hsr_adapter = ["auto_mas_icon.png", "i18n/*.json", "ui/*", "ui/**/*"]
+hsr_adapter = ["auto_mas_icon.png", "i18n/*.json", "ui/*", "ui/**/*", "issue-report.json"]
