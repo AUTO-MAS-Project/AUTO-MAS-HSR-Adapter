@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-hsr-adapter"
-version = "0.1.0"
+version = "0.1.1"
 description = "崩坏：星穹铁道的 AUTO-MAS 账号托管与双引擎编排"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
