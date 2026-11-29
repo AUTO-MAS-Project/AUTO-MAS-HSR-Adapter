@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "reports": [
+    {
+      "configType": "HSRConfig",
+      "archivePrefix": "hsr",
+      "engineSources": [
+        {
+          "installationPathField": "M7APath",
+          "installationPrefix": "m7a",
+          "directory": "logs",
+          "dateName": "yyyy-mm-dd.log",
+          "limit": 3
+        },
+        {
+          "installationPathField": "SRAPath",
+          "sharedRoot": "sra-appdata",
+          "directory": "logs",
+          "dateName": "srayyyymmdd[_nnn].log",
+          "limit": 5
+        }
+      ]
+    }
+  ]
+}
