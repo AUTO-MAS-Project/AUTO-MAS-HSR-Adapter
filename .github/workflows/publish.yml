@@ -1,0 +1,86 @@
+name: 发布 PyPI 包
+
+on:
+  push:
+    tags:
+      - auto-mas-hsr-m7a-v*
+      - auto-mas-hsr-sra-v*
+      - auto-mas-hsr-adapter-v*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      project: ${{ steps.package.outputs.project }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: 核对标签和包版本
+        id: package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          projects = {
+              "auto-mas-hsr-m7a": "packages/hsr_m7a",
+              "auto-mas-hsr-sra": "packages/hsr_sra",
+              "auto-mas-hsr-adapter": "packages/hsr_adapter",
+          }
+          name, _, version = os.environ["RELEASE_TAG"].rpartition("-v")
+          if name not in projects or not version:
+              raise SystemExit("标签必须为 <发行包名>-v<版本>")
+          directory = Path(projects[name])
+          with (directory / "pyproject.toml").open("rb") as file:
+              project = tomllib.load(file)["project"]
+          if (project["name"], project["version"]) != (name, version):
+              raise SystemExit("包名或版本与标签不一致")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"project={name}", file=output)
+              print(f"directory={directory}", file=output)
+          PY
+      - name: 构建并校验发行包
+        env:
+          PACKAGE_DIR: ${{ steps.package.outputs.directory }}
+        run: |
+          python -m pip install build twine
+          python -m build --outdir "$GITHUB_WORKSPACE/dist" "$PACKAGE_DIR"
+          python -m twine check --strict dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: distributions
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'AUTO-MAS-Project/AUTO-MAS-HSR-Adapter'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ needs.build.outputs.project }}
+      url: https://pypi.org/p/${{ needs.build.outputs.project }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
