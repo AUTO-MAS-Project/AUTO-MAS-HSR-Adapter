@@ -30,7 +30,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from auto_mas_core import AutoProxyWorker, UserExpander
+from auto_mas_core import AutoProxyWorker, Plugin, UserExpander
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_script_update import (
     ScriptUpdateRequest,
@@ -69,6 +69,7 @@ from .engines import (
 from .history import save_hsr_user_history
 from .runtime_log import HSRRunLog
 from .shared.paths import get_sra_app_data_dir
+from .shared.settings import resolve_run_engines
 from .task_mapping import (
     HSR_TASK_MODULES,
     engine_label,
@@ -93,6 +94,7 @@ from .tools.account_switch import (
 from .tools.backup_archive import archive_native_backup
 from .tools.cloud_browser import DEFAULT_DEBUG_PORT, is_port_free
 from .tools.external_locks import (
+    ExternalResources,
     HSRExternalPathLockLease,
     acquire_external_path_locks,
     resolve_external_lock_paths,
@@ -101,7 +103,6 @@ from .tools.extra_script import run_script_after_task, run_script_before_task
 from .tools.managed_config import list_managed_modules
 from .tools.native_control import (
     native_provider,
-    resolve_configured_engines,
     resolve_plan,
     resolve_script_path,
     resolve_user_control,
@@ -155,6 +156,7 @@ class HSRExpander(UserExpander[HSRConfig]):
         self.logs = HSRRunLog(script_info)
         self.runtime = HSRRuntimeState(log_lines=[], completion_writebacks=[])
         self._leases = AsyncExitStack()
+        self.run_engines = resolve_run_engines(config)
         self.accounts = ()
         self.begin_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.temp_path = Config.data_path / self.script_info.script_id / "Temp"
@@ -225,9 +227,9 @@ class HSRExpander(UserExpander[HSRConfig]):
         self._save_active_manifest()
         self._m7a_config_prepared = True
 
-    def _source_roots(self):
+    def _source_roots(self, engines):
         roots = {}
-        for engine in ("M7A", "SRA"):
+        for engine in engines:
             root = resolve_script_path(self.script_config, engine)
             if root:
                 roots[engine] = runtime_snapshot.path_identity(Path(root))
@@ -239,14 +241,15 @@ class HSRExpander(UserExpander[HSRConfig]):
             )
         return roots
 
-    def _snapshot_files(self):
+    def _snapshot_files(self, engines):
         files = {}
-        if root := resolve_script_path(self.script_config, "M7A"):
+        if "M7A" in engines:
+            root = resolve_script_path(self.script_config, "M7A")
             files[_M7A_CONFIG_LABEL] = (
                 resolve_m7a_config_path(root),
                 "M7A/config.yaml",
             )
-        if resolve_script_path(self.script_config, "SRA"):
+        if "SRA" in engines:
             appdata = get_sra_app_data_dir()
             for name in ("settings.json", "cache.json", "configs"):
                 files[f"SRA {name}"] = (appdata / name, f"SRA/{name}")
@@ -255,8 +258,9 @@ class HSRExpander(UserExpander[HSRConfig]):
     def _save_active_manifest(self):
         runtime_snapshot.save_manifest(
             self.temp_path / "ExternalConfig",
-            self._source_roots(),
+            self._source_roots(self.run_engines),
             self._external_config_targets,
+            cloud=is_cloud_platform(self.script_config),
         )
 
     def _backup_external_configs(self):
@@ -267,12 +271,17 @@ class HSRExpander(UserExpander[HSRConfig]):
             staged = Path(directory) / "snapshot"
             staged.mkdir()
             try:
-                for label, (source, relative) in self._snapshot_files().items():
+                for label, (source, relative) in self._snapshot_files(
+                    self.run_engines
+                ).items():
                     self._backup_external_config(
                         label=label, source=source, backup=staged / relative
                     )
                 runtime_snapshot.save_manifest(
-                    staged, self._source_roots(), self._external_config_targets
+                    staged,
+                    self._source_roots(self.run_engines),
+                    self._external_config_targets,
+                    cloud=is_cloud_platform(self.script_config),
                 )
                 published = [
                     (label, source, root / backup.relative_to(staged), existed)
@@ -289,11 +298,22 @@ class HSRExpander(UserExpander[HSRConfig]):
         root = self.temp_path / "ExternalConfig"
         if not root.exists():
             return
-        lease = await acquire_external_path_locks(
-            resolve_external_lock_paths(self.script_config), wait=False
-        )
+        document = runtime_snapshot.load_manifest(root)
+        engines = resolve_run_engines(self.script_config, platform=document["platform"])
+        resources = resolve_external_lock_paths(self.script_config, engines)
+        # 旧客户端快照也可能在切到云平台后恢复。SRA 的原件按文件恢复，
+        # 只需锁定其物理路径；停用的引擎无需为此加载。
+        if (
+            "SRA" not in self.run_engines
+            and Plugin.services.get("hsr.sra.v1.acquire") is None
+        ):
+            resources = ExternalResources(
+                resources.keys,
+                tuple(engine for engine in resources.engines if engine != "SRA"),
+            )
+        lease = await acquire_external_path_locks(resources, wait=False)
         try:
-            for engine in ("M7A", "SRA"):
+            for engine in engines:
                 installation = resolve_script_path(self.script_config, engine)
                 if installation and (
                     busy := await asyncio.to_thread(
@@ -304,7 +324,10 @@ class HSRExpander(UserExpander[HSRConfig]):
                         f"HSR 上一次备份尚待恢复，请先关闭外部脚本：{busy.reason}"
                     )
             self._external_config_targets = runtime_snapshot.verified_targets(
-                root, self._source_roots(), self._snapshot_files()
+                root,
+                document,
+                self._source_roots(engines),
+                self._snapshot_files(engines),
             )
             self._restore_external_config_targets()
             self._append_log("已从完整的运行期备份还原上一次中断的 HSR 原生配置")
@@ -373,7 +396,7 @@ class HSRExpander(UserExpander[HSRConfig]):
 
         from hsr_adapter.tools.update import rollback_pending
 
-        for engine in ("M7A", "SRA"):
+        for engine in self.run_engines:
             root = resolve_script_path(self.script_config, engine)
             if not root:
                 continue
@@ -432,7 +455,7 @@ class HSRExpander(UserExpander[HSRConfig]):
         requests = []
         if config.Update.AutoUpdateMode == "Off":
             return requests
-        for engine in ("M7A", "SRA"):
+        for engine in resolve_run_engines(config):
             root = resolve_script_path(config, engine)
             if root:
                 result = await check_engine_update(
@@ -477,7 +500,7 @@ class HSRExpander(UserExpander[HSRConfig]):
         # 与 MaaFW 更新缓存同一口径：下载包落 MAS 数据目录，不落安装卷。
         download_dir = Path.cwd() / "data" / "hsr_update"
 
-        for engine in ("M7A", "SRA"):
+        for engine in self.run_engines:
             if self._update_aborted():
                 raise asyncio.CancelledError
             if engine in getattr(self, "_recovered_update_engines", set()):
@@ -569,7 +592,7 @@ class HSRExpander(UserExpander[HSRConfig]):
             self.lock_user_group(tuple(self.script_info.users.values()))
         )
         script_config = self.script_config
-        self._leases.enter_context(hold_engines(script_config, ("M7A", "SRA")))
+        self._leases.enter_context(hold_engines(script_config, self.run_engines))
         await self._recover_previous_snapshot()
         cloud = is_cloud_platform(script_config)
         # 云平台没有本地客户端，「MAS 管理游戏」只对客户端有意义。
@@ -579,7 +602,7 @@ class HSRExpander(UserExpander[HSRConfig]):
 
         m7a_path = resolve_script_path(script_config, "M7A")
         sra_path = resolve_script_path(script_config, "SRA")
-        effective_engines = resolve_configured_engines(script_config)
+        effective_engines = self.run_engines
 
         if cloud:
             cloud_error = self._check_cloud_prerequisites(script_config)
@@ -996,7 +1019,7 @@ class HSRExpander(UserExpander[HSRConfig]):
         try:
             external_paths = resolve_external_lock_paths(
                 self.script_config,
-                ("SRA", "M7A"),
+                self.run_engines,
             )
             self._external_path_lock = await acquire_external_path_locks(
                 external_paths,
@@ -1022,12 +1045,13 @@ class HSRExpander(UserExpander[HSRConfig]):
                 archive_native_backup(
                     Path(m7a_root) if m7a_root else None,
                     get_sra_app_data_dir(),
+                    include_sra="SRA" in self.run_engines,
                 )
             except Exception:
                 logger.opt(exception=True).warning(
                     "HSR 运行前原生配置归档失败，已跳过（不阻断任务）"
                 )
-            if resolve_script_path(self.script_config, "SRA"):
+            if "SRA" in self.run_engines:
                 try:
                     disable_sra_windows_notifications()
                     self._append_log("已确认 SRA 本体 Windows 系统通知在本轮为关闭状态")
@@ -1206,7 +1230,10 @@ class HSRExpander(UserExpander[HSRConfig]):
                 for name, target, saved, present in self._external_config_targets
             ]
             runtime_snapshot.save_manifest(
-                self.temp_path / "ExternalConfig", self._source_roots(), updated
+                self.temp_path / "ExternalConfig",
+                self._source_roots(self.run_engines),
+                updated,
+                cloud=is_cloud_platform(self.script_config),
             )
             self._external_config_targets = updated
         except Exception as e:  # noqa: BLE001

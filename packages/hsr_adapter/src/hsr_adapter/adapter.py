@@ -3,7 +3,6 @@
 from auto_mas_core import (
     Config,
     ScriptAdapterPlugin,
-    ScriptEntry,
     ScriptTypeDecl,
     TaskMode,
 )
@@ -67,9 +66,6 @@ class HSRAdapter(ScriptAdapterPlugin):
         return {HSRUserConfig: migrate_legacy_user_payload}, notice
 
     async def pre_enable(self):
-        current = Config.script_classes.get("HSR")
-        if current is not None and not issubclass(current, ScriptEntry):
-            raise ValueError("当前主程序仍内置 HSR 托管，请在升级主程序后启用此插件")
         references = {"ScriptConfig": Config.ScriptConfig, "games": Config.GameConfig}
         HSRConfig.related_config = references
         HSRUserConfig.related_config = references

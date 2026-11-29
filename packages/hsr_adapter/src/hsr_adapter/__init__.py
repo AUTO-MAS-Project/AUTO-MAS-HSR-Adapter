@@ -1,11 +1,12 @@
-"""星穹铁道托管。引擎可导入共享契约而不启动托管执行链。"""
+"""在宿主解析 PLUGIN 前允许独立导入引擎和共享契约。"""
 
 PLUGIN_API_VERSION = "6"
+__all__ = ["PLUGIN", "PLUGIN_API_VERSION"]
 
 
 def __getattr__(name: str):
     if name == "PLUGIN":
-        from .adapter import HSRAdapter
+        from hsr_adapter.entry import plugin_entry
 
-        return HSRAdapter
+        return plugin_entry(__name__ + ".adapter", "HSRAdapter")
     raise AttributeError(name)

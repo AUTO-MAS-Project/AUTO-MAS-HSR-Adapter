@@ -426,7 +426,9 @@ def native_backup_root(
     return Path.cwd() / "data" / "HSRBackups" / "native" / key
 
 
-def collect_native_files(m7a_root: Path | None, sra_app_data: Path) -> dict[str, Path]:
+def collect_native_files(
+    m7a_root: Path | None, sra_app_data: Path | None
+) -> dict[str, Path]:
     """收集两引擎原生配置文件集（相对键 → 文件路径；缺失项跳过）。
 
     - ``M7A/config.yaml``：M7A 当前数据目录的配置文件；
@@ -439,6 +441,8 @@ def collect_native_files(m7a_root: Path | None, sra_app_data: Path) -> dict[str,
         m7a_config = resolve_m7a_config_path(m7a_root)
         if m7a_config.is_file():
             files[_M7A_CONFIG_FILE] = m7a_config
+    if sra_app_data is None:
+        return files
     sra_settings = sra_app_data / "settings.json"
     if sra_settings.is_file():
         files[_SRA_SETTINGS_FILE] = sra_settings
@@ -453,11 +457,15 @@ def collect_native_files(m7a_root: Path | None, sra_app_data: Path) -> dict[str,
 
 
 def archive_native_backup(
-    m7a_root: Path | None, sra_app_data: Path, force: bool = False
+    m7a_root: Path | None,
+    sra_app_data: Path,
+    force: bool = False,
+    *,
+    include_sra: bool = True,
 ) -> Path | None:
     """归档两引擎原生配置（指纹去重，无变化跳过）。全缺失时返回 ``None``。"""
 
-    files = collect_native_files(m7a_root, sra_app_data)
+    files = collect_native_files(m7a_root, sra_app_data if include_sra else None)
     if not files:
         return None
     dest = _utils_config_archive.archive_files(

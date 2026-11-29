@@ -226,7 +226,6 @@ def build_browser_arguments(port: int, profile_dir: Path | str) -> list[str]:
         f"{_USER_DATA_DIR_PREFIX}{Path(profile_dir)}",
         f"--profile-directory={PROFILE_DIRECTORY}",
         f"--window-size={width},{height}",
-        "--no-sandbox",
     ]
 
 

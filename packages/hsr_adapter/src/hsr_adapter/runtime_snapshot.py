@@ -49,7 +49,9 @@ def store_native_file(directory: Path, content: bytes) -> Path:
     return final
 
 
-def save_manifest(root: Path, roots: dict, targets: list[Target]) -> None:
+def save_manifest(
+    root: Path, roots: dict, targets: list[Target], *, cloud: bool = False
+) -> None:
     """文件已备齐后原子发布清单。更新备份时先生成新文件，再切换引用。"""
     records = {
         label: {
@@ -60,14 +62,17 @@ def save_manifest(root: Path, roots: dict, targets: list[Target]) -> None:
         }
         for label, source, backup, existed in targets
     }
-    document = {"version": 1, "roots": roots, "files": records}
+    document = {
+        "version": 2,
+        "platform": "Cloud" if cloud else "Client",
+        "roots": roots,
+        "files": records,
+    }
     host_io.atomic_write(root / MANIFEST, json.dumps(document).encode("utf-8"))
 
 
-def verified_targets(
-    root: Path, roots: dict, expected: dict[str, tuple[Path, str]]
-) -> list[Target]:
-    """整套验证成功才允许恢复第一项。既有无清单的 Temp 原样保留。"""
+def load_manifest(root: Path) -> dict:
+    """旧清单覆盖当时已配置的所有引擎，新清单保留创建时的平台。"""
     try:
         if root.is_symlink() or root.is_junction():
             raise ValueError("快照根目录是链接")
@@ -75,8 +80,27 @@ def verified_targets(
         if not manifest.is_file():
             raise ValueError("缺少完整快照清单")
         document = json.loads(manifest.read_bytes())
-        if document["version"] != 1 or document["roots"] != roots:
-            raise ValueError("安装路径或快照版本不符")
+        if document["version"] == 1:
+            document["platform"] = "Client"
+        elif document["version"] != 2 or document["platform"] not in (
+            "Cloud",
+            "Client",
+        ):
+            raise ValueError("未知的快照版本或平台")
+        return document
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError(
+            f"无法验证上次 HSR 运行期备份，请检查 {root}：{exc}"
+        ) from exc
+
+
+def verified_targets(
+    root: Path, document: dict, roots: dict, expected: dict[str, tuple[Path, str]]
+) -> list[Target]:
+    """整套验证成功才允许恢复第一项。恢复目标须与当前配置对应的绝对路径一致。"""
+    try:
+        if document["roots"] != roots:
+            raise ValueError("安装路径与快照不符")
         files = document["files"]
         if set(files) != set(expected):
             raise ValueError("文件清单不完整")

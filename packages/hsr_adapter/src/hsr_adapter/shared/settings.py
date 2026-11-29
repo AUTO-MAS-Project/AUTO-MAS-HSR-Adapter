@@ -67,14 +67,19 @@ def resolve_script_path(config: Any, engine: HSREngine) -> str:
 
 
 def resolve_configured_engines(config: Any) -> tuple[HSREngine, ...]:
-    """Resolve ``effective_engines``: the engines whose root path is configured.
-
-    The capability snapshot, ``HSRManager.check`` and the auto-proxy queue all
-    read this one contract, so the engine badge shown by the edit pages stays
-    the engine that actually runs.
-    """
+    """已配置安装路径的引擎，供配置页和兼容接口使用。"""
 
     return tuple(engine for engine in _HSR_ENGINE_ORDER if _script_path(config, engine))
+
+
+def resolve_run_engines(
+    config: Any, *, platform: HSRGamePlatform | None = None
+) -> tuple[HSREngine, ...]:
+    """当前平台参与托管的引擎。切换到云平台后保留的 SRA 安装路径仍可用于客户端。"""
+    engines = resolve_configured_engines(config)
+    if (platform or resolve_game_platform(config)) == "Cloud":
+        return tuple(engine for engine in engines if engine == "M7A")
+    return engines
 
 
 HSRPlanOwner = Literal["script", "user"]
@@ -147,12 +152,7 @@ def resolve_user_control(
     if direct and not engines and script_config is not None:
         # 原生来源但未勾选引擎：回落到「配了脚本路径」的引擎，与托管管理页展示的
         # effective_engines 同源，避免用户选了原生来源却什么都不跑。
-        engines = resolve_configured_engines(script_config)
-
-        if is_cloud_platform(script_config):
-            # 云·星穹铁道只有三月七能跑；回落时不把 SRA 带进来（显式勾了 SRA
-            # 的原生来源由 check() 报错）。
-            engines = tuple(engine for engine in engines if engine == "M7A")
+        engines = resolve_run_engines(script_config)
     return HSRUserControlSettings(
         mode=mode,
         engines=engines,

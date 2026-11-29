@@ -47,6 +47,7 @@ from hsr_adapter.shared.settings import (
 from hsr_adapter.shared.settings import cloud_use_paid_time as cloud_use_paid_time
 from hsr_adapter.shared.settings import is_cloud_platform as is_cloud_platform
 from hsr_adapter.shared.settings import resolve_game_platform as resolve_game_platform
+from hsr_adapter.shared.settings import resolve_run_engines
 
 from ..engines import build_platform_m7a_patch as build_platform_m7a_patch
 from ..engines import (
@@ -333,8 +334,8 @@ async def stop_external_processes(
                 logger.warning(f"按路径清理三月七进程失败：{m7a_exe_path} - {e}")
                 append_log(f"按路径清理三月七进程失败：{e}")
 
-        sra_path = _script_path(script_config, "SRA")
-        if sra_path:
+        if "SRA" in resolve_run_engines(script_config):
+            sra_path = _script_path(script_config, "SRA")
             sra_exe_path = Path(sra_path) / "SRA-cli.exe"
             try:
                 await process.kill_process(sra_exe_path)

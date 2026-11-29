@@ -39,3 +39,12 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           uvx twine check --strict dist/*
+      - name: 取出仍内置 HSR 的主程序
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: AUTO-MAS-Project/AUTO-MAS
+          ref: 8d59330290eb3cbb93bcb118996c8305f7dad5d4 # v5.10.0-beta.1
+          path: legacy-host
+          persist-credentials: false
+      - name: 在旧主程序验证启用提示和现有账号
+        run: ./host/.venv/Scripts/python.exe scripts/check_legacy_host_entry.py --host legacy-host --wheels dist

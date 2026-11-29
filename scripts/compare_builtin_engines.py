@@ -29,10 +29,10 @@ async def compare(baseline: Path, root: Path) -> None:
     from auto_mas_core import Plugin
     from hsr_adapter.shared.modules import HSR_TASK_MODULES as migrated_modules
     from hsr_adapter.tools import api as new_api
-    from hsr_m7a import PLUGIN as M7A
     from hsr_m7a import config as new_m7a
-    from hsr_sra import PLUGIN as SRA
+    from hsr_m7a.plugin import EnginePlugin as M7A
     from hsr_sra import runtime as new_sra
+    from hsr_sra.plugin import EnginePlugin as SRA
 
     from app.models.config import HSRConfig, HSRUserConfig
     from app.task.HSR.task_mapping import HSR_TASK_MODULES

@@ -72,6 +72,7 @@ from .shared.log_detect import (
     parse_cloud_remaining,
     select_failure_summary_lines,
 )
+from .shared.settings import resolve_run_engines
 from .task_mapping import (
     HSR_TASK_MODULES,
     engine_label,
@@ -94,7 +95,6 @@ from .tools.backup_archive import archive_mas_runtime_backup, read_mas_overlay
 from .tools.extra_script import run_script_after_task, run_script_before_task
 from .tools.managed_config import list_managed_modules, redeem_code_fingerprint
 from .tools.native_control import (
-    resolve_configured_engines,
     resolve_phase_timeout_minutes,
     resolve_plan,
     resolve_script_path,
@@ -753,13 +753,25 @@ class HSRAutoProxyTask(AutoProxyWorker):
         user_name: str,
         module_name: str,
     ) -> None:
-        """差分宇宙 / 货币战争成功后，登记本周周常完成态。"""
+        """按引擎确认的模块结果判断本账号启用的周常是否全部完成。"""
 
-        today, current_week = self._period_markers()
+        plan = resolve_plan(self.cur_user_config, self.script_config)
+        assert plan is not None
+        confirmed = {
+            result.module_key
+            for result in self.runtime.module_results
+            if result.user_id == user_id and result.status == "completed"
+        }
+        if any(
+            getattr(plan.TaskSwitch, key) and key not in confirmed
+            for key in MODULE_KEYS_BY_PHASE["weekly"]
+        ):
+            return
+        _, current_week = self._period_markers()
         self._queue_data_writeback(
             user_id=user_id,
             user_name=user_name,
-            reason=f"{module_name} 成功执行",
+            reason=f"全部启用的周常模块已完成（最后完成：{module_name}）",
             fields=[
                 ("Data", "WeeklyCompletedThisWeek", True),
                 ("Data", "WeeklyLastResetWeek", current_week),
@@ -1025,7 +1037,7 @@ class HSRAutoProxyTask(AutoProxyWorker):
         """
 
         items: list[HSRRunItem] = []
-        effective_engines = resolve_configured_engines(self.script_config)
+        effective_engines = resolve_run_engines(self.script_config)
 
         for module in HSR_TASK_MODULES:
             if module.category != phase:
@@ -2090,9 +2102,14 @@ class HSRAutoProxyTask(AutoProxyWorker):
                     except Exception as error:
                         diagnostic = f"HSR 任务后脚本失败: {error}"
                         logger.warning(diagnostic)
+                        await self.cur_user_item.set_state(status="异常")
                         logs = self.cur_user_item.iter_history_logs()
                         if logs:
-                            await logs[-1][1].append_content(f"\n{diagnostic}\n")
+                            final_log = logs[-1][1]
+                            await final_log.append_content(
+                                f"\n{final_log.status}\n{diagnostic}\n"
+                            )
+                            await final_log.set_state(status=diagnostic)
                         raise
             finally:
                 await self.expander.logs.flush()
@@ -2102,7 +2119,7 @@ class HSRAutoProxyTask(AutoProxyWorker):
                     user_item=self.cur_user_item,
                     cancelled=self.cancelled,
                 )
-        await self._push_user_statistics_notification()
+                await self._push_user_statistics_notification()
 
     async def on_crash(self, e: Exception):
         await self.cur_user_item.set_state(status="异常")

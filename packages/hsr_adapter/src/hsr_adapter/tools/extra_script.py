@@ -50,4 +50,5 @@ async def run_script_after_task(user_config: HSRUserConfig) -> None:
     if not user_config.Info.IfScriptAfterTask:
         return
 
-    await execute_script_task(user_config.Info.ScriptAfterTask, "脚本后任务")
+    if not await execute_script_task(user_config.Info.ScriptAfterTask, "脚本后任务"):
+        raise RuntimeError("请检查任务后脚本路径和执行日志")

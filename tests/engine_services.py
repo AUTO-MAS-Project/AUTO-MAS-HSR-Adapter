@@ -2,8 +2,8 @@
 
 import pytest_asyncio
 from auto_mas_core import Plugin
-from hsr_m7a import PLUGIN as M7A
-from hsr_sra import PLUGIN as SRA
+from hsr_m7a.plugin import EnginePlugin as M7A
+from hsr_sra.plugin import EnginePlugin as SRA
 
 
 @pytest_asyncio.fixture
