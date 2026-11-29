@@ -1,0 +1,86 @@
+.toolbar,
+.row,
+.choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.toolbar,
+.row,
+.field,
+details {
+  margin-block: 0.5rem;
+}
+.row > input,
+.row > select {
+  width: auto;
+  flex: 1;
+  min-width: 7rem;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  background: var(--mas-bg-elevated, Canvas);
+  border: 1px solid var(--mas-border, GrayText);
+  border-radius: 5px;
+  padding: 0.3rem 0.65rem;
+  font: inherit;
+}
+button[aria-pressed="true"] {
+  color: var(--mas-primary, Highlight);
+  border-color: currentColor;
+}
+button:disabled,
+fieldset:disabled button {
+  cursor: default;
+  opacity: 0.6;
+}
+h3 {
+  margin: 1rem 0 0.5rem;
+}
+.hint {
+  color: var(--mas-text-secondary, GrayText);
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+.row label,
+.choice label {
+  font-weight: normal;
+}
+textarea {
+  width: 100%;
+  min-height: 5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--mas-bg-elevated, Canvas);
+}
+.field > label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+#status:not(:empty) {
+  margin-top: 0.65rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+details > summary {
+  cursor: pointer;
+}
+.tools {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 3fr;
+  gap: 1rem;
+}
+nav button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  margin: 0.25rem 0;
+}
+@media (max-width: 540px) {
+  .tools {
+    grid-template-columns: 1fr;
+  }
+}

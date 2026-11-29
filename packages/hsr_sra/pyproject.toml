@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "auto-mas-hsr-sra"
+version = "0.1.0"
+description = "SRA engine for AUTO-MAS HSR accounts"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "AUTO-MAS Team" }]
+keywords = ["auto-mas-plugin", "auto-mas-id:hsr_sra"]
+dependencies = ["auto-mas-core>=5,<6", "auto-mas-hsr-adapter>=0.1,<0.2"]
+
+[project.urls]
+Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-HSR-Adapter"
+Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-HSR-Adapter/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+hsr_sra = ["auto_mas_icon.png", "ui/*", "i18n/*.json"]
