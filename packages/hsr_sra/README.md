@@ -30,3 +30,5 @@
 # HSR SRA 引擎
 
 供 AUTO-MAS 的星穹铁道托管选择 SRA 执行模块和运行原生配置。
+
+引擎图标取自 StarRailAssistant 的[桌面应用图标](https://github.com/Shasnow/StarRailAssistant/blob/1d172e0232732787172247b2ef0242d800a3da94/SRAFrontend/SRAFrontend.Desktop/Assets/SRAicon.ico)。
