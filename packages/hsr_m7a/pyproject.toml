@@ -8,8 +8,8 @@ version = "0.1.2"
 description = "三月七 engine for AUTO-MAS HSR accounts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = "AGPL-3.0-or-later"
-license-files = ["LICENSE"]
+license = "AGPL-3.0-or-later AND GPL-3.0-only"
+license-files = ["LICENSE", "licenses/*.txt"]
 authors = [{ name = "AUTO-MAS Team" }]
 keywords = ["auto-mas-plugin", "auto-mas-id:hsr_m7a"]
 dependencies = ["auto-mas-core>=5,<6", "auto-mas-hsr-adapter>=0.1,<0.2"]
