@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-hsr-m7a"
-version = "0.1.1"
+version = "0.1.2"
 description = "三月七 engine for AUTO-MAS HSR accounts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

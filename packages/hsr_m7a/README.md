@@ -30,3 +30,5 @@
 # HSR 三月七 引擎
 
 供 AUTO-MAS 的星穹铁道托管选择 三月七 执行模块和运行原生配置。
+
+引擎图标取自三月七小助手的[默认应用图标](https://github.com/moesnow/March7thAssistant/blob/acf4d34de8bb88e5204d14491868ead9e7ab51d1/assets/logo/March7th.ico)。
