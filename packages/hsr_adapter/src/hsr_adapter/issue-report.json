@@ -19,7 +19,9 @@
           "dateName": "srayyyymmdd[_nnn].log",
           "limit": 5
         }
-      ]
+      ],
+      "displayName": "HSR",
+      "hostHistory": "recent-failures-with-json"
     }
   ]
 }
