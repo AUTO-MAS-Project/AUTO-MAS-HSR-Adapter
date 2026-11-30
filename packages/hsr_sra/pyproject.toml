@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-hsr-sra"
-version = "0.1.0"
+version = "0.1.1"
 description = "SRA engine for AUTO-MAS HSR accounts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
