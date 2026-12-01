@@ -42,6 +42,7 @@ from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils_common_config import restore as _utils_config_restore
 
 from hsr_adapter.shared.paths import get_sra_app_data_dir
+from hsr_adapter.shared.settings import resolve_run_engines
 
 from .backup_archive import (
     OVERLAY_SIDECAR_NAME,
@@ -57,13 +58,9 @@ from .backup_archive import (
     restore_mas_backup,
     restore_mas_overlay,
     restore_native_backup,
+    select_native_backup,
 )
-from .external_locks import (
-    ExternalResources,
-    acquire_external_path_locks,
-    normalize_external_path_keys,
-    resolve_external_lock_paths,
-)
+from .external_locks import acquire_external_path_locks, resolve_restore_lock_paths
 from .native_control import resolve_plan_owner, resolve_script_path
 
 logger = get_logger("HSR 配置恢复")
@@ -140,9 +137,11 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
 async def _native_files(
     ctx: _utils_config_restore.RestoreContext,
 ) -> dict[str, Path] | None:
-    """归档内容 = 两引擎原生配置文件集（缺失项跳过，全缺失返回 None）。"""
-
-    return collect_native_files(_m7a_root(ctx), _sra_app_data(ctx)) or None
+    engines = resolve_run_engines(ctx.script_config)
+    return collect_native_files(
+        _m7a_root(ctx) if "M7A" in engines else None,
+        _sra_app_data(ctx) if "SRA" in engines else None,
+    ) or None
 
 
 async def _native_root(ctx: _utils_config_restore.RestoreContext) -> Path:
@@ -154,15 +153,13 @@ async def _preview_native(ctx: _utils_config_restore.RestoreContext, ts: str) ->
 
 
 async def _restore_native(ctx: _utils_config_restore.RestoreContext, ts: str) -> None:
-    resources = resolve_external_lock_paths(ctx.script_config)
-    # 历史池含 SRA 的共享 AppData。即使这份托管只配了三月七，恢复仍可能写它。
-    resources = ExternalResources(
-        normalize_external_path_keys((*resources.keys, _sra_app_data(ctx))),
-        resources.engines,
-    )
+    m7a_root = _m7a_root(ctx)
+    sra_app_data = _sra_app_data(ctx)
+    selected = select_native_backup(m7a_root, sra_app_data, ts)
+    resources = resolve_restore_lock_paths(ctx.script_config, selected.engines)
     lease = await acquire_external_path_locks(resources, wait=False)
     try:
-        restore_native_backup(_m7a_root(ctx), _sra_app_data(ctx), ts)
+        restore_native_backup(m7a_root, sra_app_data, ts, selected=selected)
     finally:
         lease.release()
 

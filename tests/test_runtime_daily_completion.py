@@ -100,6 +100,8 @@ async def test_hsr_daily_count_and_account_status_after_retries(
         )
         monkeypatch.setattr("hsr_adapter.AutoProxy.HSR_GAME_READY_DELAY_SECONDS", 0)
 
+    manager.run_engines = ("M7A",)
+    manager.managed_assignments[str(user_id)] = {"Daily": "M7A"}
     task = HSRAutoProxyTask(manager, user, user_config)
     if game_stop is not None:
         monkeypatch.setattr(
@@ -195,6 +197,11 @@ async def weekly_worker(monkeypatch, store, engine_services, tmp_path):
     )
     manager = HSRExpander(script, config)
     manager.history = TaskHistorySession(root)
+    manager.run_engines = ("M7A",)
+    manager.managed_assignments[str(uid)] = {
+        "DivergentUniverse": "M7A",
+        "CurrencyWars": "M7A",
+    }
     return HSRAutoProxyTask(manager, user, account)
 
 
@@ -206,6 +213,9 @@ async def test_weekly_completion_requires_all_enabled_modules(
     worker = weekly_worker
     if second == "disabled":
         worker.script_config.TaskSwitch.CurrencyWars = False
+        worker.expander.managed_assignments[worker.user_info.user_id].pop(
+            "CurrencyWars"
+        )
         await worker.script_config.commit()
     attempts = []
 
@@ -253,6 +263,7 @@ async def test_failed_post_script_retains_module_evidence_and_records_error(
 ):
     worker = weekly_worker
     worker.script_config.TaskSwitch.CurrencyWars = False
+    worker.expander.managed_assignments[worker.user_info.user_id].pop("CurrencyWars")
     await worker.script_config.commit()
     # 已启用的任务后脚本路径为空，宿主执行器会报告失败。
     worker.user_config.Info.IfScriptAfterTask = True

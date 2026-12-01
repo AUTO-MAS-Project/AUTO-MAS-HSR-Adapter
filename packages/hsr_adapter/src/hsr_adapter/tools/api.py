@@ -11,7 +11,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-HSREngine = Literal["M7A", "SRA"]
+from ..engines import engine_enabled
+from ..shared.settings import (
+    HSREngine,
+    resolve_configured_engines,
+    resolve_game_platform,
+    resolve_run_engines,
+)
+
 _HSR_ENGINES: tuple[HSREngine, ...] = ("M7A", "SRA")
 
 
@@ -20,12 +27,6 @@ def _normalize_engine(engine: str) -> HSREngine:
     if normalized not in _HSR_ENGINES:
         raise ValueError(f"不支持的 HSR 引擎：{engine!r}")
     return normalized  # type: ignore[return-value]
-
-
-def _configured_engines(script_config: Any) -> list[HSREngine]:
-    from .native_control import resolve_configured_engines
-
-    return list(resolve_configured_engines(script_config))
 
 
 def build_stage_options(script_config: Any, engine: str) -> dict[str, Any]:
@@ -87,32 +88,32 @@ def _task_strategies(module: Any, engines: list[HSREngine]) -> dict[str, list[st
 
 
 def build_capabilities(script_config: Any) -> dict[str, Any]:
-    """Build the HSR capability snapshot consumed by the edit pages.
-
-    ``effective_engines`` follows the configured-path contract used by the old
-    host.  Adapter readiness remains diagnostic metadata; it no longer embeds
-    native editor/session DTOs because editor endpoints are intentionally not
-    exposed by this host.
-    """
+    """查询已保存的目录、当前可选引擎和原生配置的就绪状态。"""
 
     from hsr_adapter.task_mapping import (
         ENGINE_DISPLAY_NAMES,
         HSR_TASK_MODULES,
     )
 
-    configured = _configured_engines(script_config)
-    effective = list(configured)
+    configured = resolve_configured_engines(script_config)
+    effective = resolve_run_engines(script_config)
+    effective_set = set(effective)
     adapters: list[dict[str, Any]] = []
     warnings: list[str] = []
-    if "SRA" in configured:
+    if "SRA" in effective_set:
         fallback_note = _sra_profile_fallback_note(script_config)
         if fallback_note:
             warnings.append(fallback_note)
     for engine in _HSR_ENGINES:
-        snapshot = _inspect_engine(script_config, engine)
+        enabled = engine_enabled(engine)
+        snapshot = (
+            _inspect_engine(script_config, engine)
+            if enabled
+            else {"direct_run_reason": "引擎插件未启用或版本不兼容"}
+        )
         import_ready = snapshot.get("import_ready")
         if import_ready is None:
-            import_ready = engine in configured
+            import_ready = enabled and engine in configured
         direct_ready = bool(snapshot.get("direct_run_ready"))
         ready = bool(import_ready or direct_ready)
         ready_reason = None
@@ -129,7 +130,9 @@ def build_capabilities(script_config: Any) -> dict[str, Any]:
             {
                 "engine": engine,
                 "display_name": ENGINE_DISPLAY_NAMES.get(engine, engine),
-                "version": _installed_version(script_config, engine),
+                "version": _installed_version(script_config, engine)
+                if enabled
+                else None,
                 "capabilities": {
                     "native_import": bool(import_ready),
                     "direct_control": direct_ready,
@@ -139,7 +142,6 @@ def build_capabilities(script_config: Any) -> dict[str, Any]:
             }
         )
 
-    effective_set = set(effective)
     tasks: list[dict[str, Any]] = []
     for module in HSR_TASK_MODULES:
         task_engines = [
@@ -157,15 +159,20 @@ def build_capabilities(script_config: Any) -> dict[str, Any]:
                 "strategies": _task_strategies(module, task_engines),
             }
         )
+    unavailable_reason = None
+    if not effective:
+        unavailable_reason = (
+            "请启用三月七引擎并设置路径后再使用云·星穹铁道"
+            if resolve_game_platform(script_config) == "Cloud"
+            else "请至少配置一个已加载的 HSR 引擎路径"
+        )
     return {
         "revision": "old-dev",
-        "available": bool(configured),
-        "unavailable_reason": (
-            None if configured else "请至少配置一个已加载的 HSR 引擎路径"
-        ),
+        "available": bool(effective),
+        "unavailable_reason": unavailable_reason,
         "candidate_engines": list(_HSR_ENGINES),
-        "configured_engines": configured,
-        "effective_engines": effective,
+        "configured_engines": list(configured),
+        "effective_engines": list(effective),
         "adapters": adapters,
         "tasks": tasks,
         "warnings": warnings,
@@ -218,7 +225,7 @@ def build_managed_config(
     )
     plan = script_config if plan_owner == "script" else user_config
 
-    effective = _configured_engines(script_config)
+    effective = resolve_run_engines(script_config)
     effective_set = set(effective)
     task_forms: dict[str, dict[str, dict[str, Any]]] = {
         module.key: {} for module in HSR_TASK_MODULES
@@ -250,7 +257,7 @@ def build_managed_config(
             module,
             script_config,
             user_config=plan,
-            effective_engines=tuple(effective),
+            effective_engines=effective,
         )
 
     tasks: list[dict[str, Any]] = []

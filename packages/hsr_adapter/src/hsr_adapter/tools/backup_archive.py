@@ -60,6 +60,7 @@ HSR 特有的两引擎目标解析、侧车、恢复语义（恢复前强制归�
 """
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -461,11 +462,14 @@ def archive_native_backup(
     sra_app_data: Path,
     force: bool = False,
     *,
+    include_m7a: bool = True,
     include_sra: bool = True,
 ) -> Path | None:
     """归档两引擎原生配置（指纹去重，无变化跳过）。全缺失时返回 ``None``。"""
 
-    files = collect_native_files(m7a_root, sra_app_data if include_sra else None)
+    files = collect_native_files(
+        m7a_root if include_m7a else None, sra_app_data if include_sra else None
+    )
     if not files:
         return None
     dest = _utils_config_archive.archive_files(
@@ -496,7 +500,51 @@ def get_native_backup_dir(
     )
 
 
-def restore_native_backup(m7a_root: Path | None, sra_app_data: Path, ts: str) -> None:
+@dataclass(frozen=True)
+class NativeBackup:
+    directory: Path
+    files: tuple[str, ...]
+
+    @property
+    def engines(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(key.partition("/")[0] for key in self.files))
+
+
+def select_native_backup(
+    m7a_root: Path | None, sra_app_data: Path, ts: str
+) -> NativeBackup:
+    backup_dir = get_native_backup_dir(sra_app_data, ts, m7a_root)
+    if backup_dir is None:
+        raise ValueError(f"备份不存在: {ts}")
+    if backup_dir.is_symlink() or backup_dir.is_junction():
+        raise ValueError(f"原生配置备份目录不能是链接: {ts}")
+    keys = []
+    physical_root = backup_dir.resolve()
+    for key, source in _utils_config_archive.dir_files(backup_dir).items():
+        if key in _utils_config_archive.META_FILE_NAMES:
+            continue
+        if (
+            key not in {_M7A_CONFIG_FILE, _SRA_SETTINGS_FILE, _SRA_CACHE_FILE}
+            and not key.startswith(f"{_SRA_CONFIGS_DIR}/")
+        ):
+            raise ValueError(f"无效的原生配置备份文件: {key}")
+        if source.is_symlink() or not source.resolve().is_relative_to(physical_root):
+            raise ValueError(f"原生配置备份文件不能是链接: {key}")
+        keys.append(key)
+    if not keys:
+        raise ValueError(f"备份内容为空: {ts}")
+    if _M7A_CONFIG_FILE in keys and m7a_root is None:
+        raise ValueError("恢复三月七原生配置前请先设置三月七路径")
+    return NativeBackup(backup_dir, tuple(keys))
+
+
+def restore_native_backup(
+    m7a_root: Path | None,
+    sra_app_data: Path,
+    ts: str,
+    *,
+    selected: NativeBackup | None = None,
+) -> None:
     """把归档恢复到两引擎原生位置（恢复前自动归档当前，误恢复可找回）。
 
     按归档内相对键写回：``M7A/*`` → M7A 当前数据目录、``SRA/*`` → SRA appdata；
@@ -505,24 +553,21 @@ def restore_native_backup(m7a_root: Path | None, sra_app_data: Path, ts: str) ->
     本身绝不删除）。
     """
 
-    backup_dir = get_native_backup_dir(sra_app_data, ts, m7a_root)
-    if backup_dir is None:
-        raise ValueError(f"备份不存在: {ts}")
-    archive_native_backup(m7a_root, sra_app_data, force=True)
-    dir_map = {"SRA": Path(sra_app_data)}
-    if m7a_root is not None:
-        dir_map["M7A"] = resolve_m7a_config_path(m7a_root).parent
-    rel_keys = (
-        None
-        if m7a_root is not None
-        else [
-            rel
-            for rel in _utils_config_archive.dir_files(backup_dir)
-            if not rel.startswith("M7A/")
-        ]
+    backup = selected or select_native_backup(m7a_root, sra_app_data, ts)
+    includes_sra = "SRA" in backup.engines
+    includes_m7a = "M7A" in backup.engines
+    archive_native_backup(
+        m7a_root,
+        sra_app_data,
+        force=True,
+        include_m7a=includes_m7a,
+        include_sra=includes_sra,
     )
+    dir_map = {"SRA": sra_app_data} if includes_sra else {}
+    if includes_m7a and m7a_root is not None:
+        dir_map["M7A"] = resolve_m7a_config_path(m7a_root).parent
     _utils_config_archive.restore_files(
-        backup_dir, sra_app_data, rel_keys=rel_keys, dir_map=dir_map
+        backup.directory, sra_app_data, rel_keys=backup.files, dir_map=dir_map
     )
     logger.info(f"HSR 原生配置已恢复备份 {ts}")
 

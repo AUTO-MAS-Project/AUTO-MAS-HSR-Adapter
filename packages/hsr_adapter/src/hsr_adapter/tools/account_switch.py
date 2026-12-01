@@ -47,7 +47,7 @@ from hsr_adapter.shared.settings import (
 from hsr_adapter.shared.settings import cloud_use_paid_time as cloud_use_paid_time
 from hsr_adapter.shared.settings import is_cloud_platform as is_cloud_platform
 from hsr_adapter.shared.settings import resolve_game_platform as resolve_game_platform
-from hsr_adapter.shared.settings import resolve_run_engines
+from hsr_adapter.shared.settings import HSREngine
 
 from ..engines import build_platform_m7a_patch as build_platform_m7a_patch
 from ..engines import (
@@ -300,7 +300,9 @@ def restore_game_resolution_if_needed(
 async def stop_external_processes(
     runtime: Any,
     append_log: Callable[[str], None],
-    script_config: Any | None = None,
+    script_config: Any,
+    *,
+    engines: tuple[HSREngine, ...],
 ) -> None:
     """停止当前仍在运行的 SRA/M7A 子进程。"""
 
@@ -323,31 +325,24 @@ async def stop_external_processes(
         append_log(f"终止 SRA 当前子进程失败：{e}")
 
     path_checked = False
-    if script_config is not None:
-        m7a_path = _script_path(script_config, "M7A")
-        if m7a_path:
-            m7a_exe_path = Path(m7a_path) / "March7th Assistant.exe"
-            try:
-                await process.kill_process(m7a_exe_path)
-                path_checked = True
-            except Exception as e:  # noqa: BLE001
-                logger.warning(f"按路径清理三月七进程失败：{m7a_exe_path} - {e}")
-                append_log(f"按路径清理三月七进程失败：{e}")
-
-        if "SRA" in resolve_run_engines(script_config):
-            sra_path = _script_path(script_config, "SRA")
-            sra_exe_path = Path(sra_path) / "SRA-cli.exe"
-            try:
-                await process.kill_process(sra_exe_path)
-                path_checked = True
-            except Exception as e:  # noqa: BLE001
-                logger.warning(f"按路径清理 SRA 进程失败：{sra_exe_path} - {e}")
-                append_log(f"按路径清理 SRA 进程失败：{e}")
+    for engine in engines:
+        root = _script_path(script_config, engine)
+        if not root:
+            continue
+        name = "SRA-cli.exe" if engine == "SRA" else "March7th Assistant.exe"
+        executable = Path(root) / name
+        label = engine_label(engine, left=False)
+        try:
+            await process.kill_process(executable)
+            path_checked = True
+        except Exception as error:
+            logger.exception(f"按路径清理{label}进程失败：{executable}")
+            append_log(f"按路径清理{label}进程失败：{error}")
 
     if stopped:
-        append_log("已向 SRA / 三月七外部进程发送停止信号")
+        append_log("已向本轮外部脚本进程发送停止信号")
     if path_checked:
-        append_log("已按路径清理 SRA / 三月七外部进程")
+        append_log("已按路径清理本轮外部脚本进程")
 
 
 async def close_game_if_needed(

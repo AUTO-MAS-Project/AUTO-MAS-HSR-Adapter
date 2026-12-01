@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from auto_mas_core.host.utils import constants as _utils_constants
 
+from ..engines import engine_enabled
 from .results import HSRPhase
 
 HSREngine = Literal["SRA", "M7A"]
@@ -75,11 +76,15 @@ def resolve_configured_engines(config: Any) -> tuple[HSREngine, ...]:
 def resolve_run_engines(
     config: Any, *, platform: HSRGamePlatform | None = None
 ) -> tuple[HSREngine, ...]:
-    """当前平台参与托管的引擎。切换到云平台后保留的 SRA 安装路径仍可用于客户端。"""
-    engines = resolve_configured_engines(config)
-    if (platform or resolve_game_platform(config)) == "Cloud":
-        return tuple(engine for engine in engines if engine == "M7A")
-    return engines
+    """可供当前平台使用且已配置目录的引擎。"""
+    cloud = (platform or resolve_game_platform(config)) == "Cloud"
+    return tuple(
+        engine
+        for engine in _HSR_ENGINE_ORDER
+        if (not cloud or engine == "M7A")
+        and engine_enabled(engine)
+        and _script_path(config, engine)
+    )
 
 
 HSRPlanOwner = Literal["script", "user"]
@@ -134,7 +139,7 @@ def resolve_user_control(
     ``Info.Base`` 是唯一的模式轴：``native``（原生来源）→ ``direct``，``shared`` /
     ``independent`` 都是 MAS 托管（区别只在计划 owner，见 :func:`resolve_plan_owner`）。
     原生来源跑哪些引擎由 ``Control.{engine}`` 决定，一个都没勾时回落到已配置脚本
-    路径的引擎（否则会「原生来源但什么都不跑」）。
+    路径且已启用的引擎。
 
     ``Info.IfQuickConfig``：HSR **明确声明不支持覆写常规配置**——SRA/M7A 的原生
     配置由脚本 GUI 维护，MAS 侧托管字段（每日关卡等）的写入深度耦合托管
@@ -150,8 +155,6 @@ def resolve_user_control(
         if bool(_config_value(user_config, "Control", engine, False))
     )  # type: ignore[assignment]
     if direct and not engines and script_config is not None:
-        # 原生来源但未勾选引擎：回落到「配了脚本路径」的引擎，与托管管理页展示的
-        # effective_engines 同源，避免用户选了原生来源却什么都不跑。
         engines = resolve_run_engines(script_config)
     return HSRUserControlSettings(
         mode=mode,

@@ -53,6 +53,8 @@ from pydantic import (
     model_validator,
 )
 
+from .engines import engine_enabled
+
 _MODES = {"脚本": "shared", "用户": "independent", "直控": "native"}
 _NOTIFY = {
     "enabled": "Enabled",
@@ -759,6 +761,8 @@ class HSRConfig(ScriptEntry):
     def _get_ui_hints(self):
         hints = super()._get_ui_hints()
         cloud = self.Game.Platform == "Cloud"
+        m7a_configured = engine_enabled("M7A") and bool(self.Info.M7APath)
+        sra_configured = engine_enabled("SRA") and bool(self.Info.SRAPath)
         for group, hidden in {
             "Game": (
                 {
@@ -777,13 +781,13 @@ class HSRConfig(ScriptEntry):
             ),
             "Cloud": {"LastLogin"} if cloud else set(self.Cloud.__class__.model_fields),
             "Run": {"ExecutionSession"}
-            | (set() if self.Info.M7APath else {"LowPerformanceMode"}),
-            "Update": (set() if self.Info.SRAPath else {"SRASource"})
-            | (set() if self.Info.M7APath else {"M7ASource"})
+            | (set() if m7a_configured else {"LowPerformanceMode"}),
+            "Update": (set() if sra_configured else {"SRASource"})
+            | (set() if m7a_configured else {"M7ASource"})
             | (
                 set()
-                if (self.Info.M7APath and self.Update.M7ASource == "MirrorChyan")
-                or (self.Info.SRAPath and self.Update.SRASource == "MirrorChyan")
+                if (m7a_configured and self.Update.M7ASource == "MirrorChyan")
+                or (sra_configured and self.Update.SRASource == "MirrorChyan")
                 else {"MirrorChyanCDK"}
             ),
         }.items():

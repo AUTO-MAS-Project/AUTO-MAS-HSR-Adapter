@@ -4,7 +4,6 @@ from auto_mas_core.host.utils import get_logger
 
 logger = get_logger("HSR 切号")
 
-
 def _user_credential(user_config: Any, key: str) -> str:
     """Read the old-dev account credential from ``Info``."""
 

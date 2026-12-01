@@ -12,6 +12,10 @@ class EngineUnavailable(RuntimeError):
     """当前操作依赖的引擎服务缺失。"""
 
 
+def engine_enabled(engine: str) -> bool:
+    return Plugin.services.get(f"hsr.{engine.lower()}.v1.acquire") is not None
+
+
 def service(engine: str, operation: str):
     name = f"hsr.{engine.lower()}.v1.{operation}"
     method = Plugin.services.get(name)
