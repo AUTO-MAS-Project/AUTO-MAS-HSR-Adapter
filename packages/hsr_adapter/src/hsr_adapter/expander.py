@@ -69,7 +69,6 @@ from .engines import (
 )
 from .history import save_hsr_user_history
 from .runtime_log import HSRRunLog
-from .shared.credentials import SRA_SWITCH_UNAVAILABLE
 from .shared.paths import get_sra_app_data_dir
 from .shared.settings import HSREngine, HSRUserControlSettings, resolve_run_engines
 from .task_mapping import (
@@ -648,16 +647,10 @@ class HSRExpander(UserExpander[HSRConfig]):
             self.managed_assignments[uid] = assignments
             if assignments:
                 managed_engines.update(assignments.values())
-                if not managed_needs_switch and user_needs_account_switch(user_config):
-                    managed_needs_switch = not (
-                        self.task_info.is_queue_task
-                        and self._proxy_times_limit_reached(user_config)
-                    )
+                managed_needs_switch |= user_needs_account_switch(user_config)
 
         # SRA StartGame can be needed even when every managed module runs on M7A.
         sra_login = bool(managed_engines and "SRA" in candidates)
-        if not cloud and not sra_login and managed_needs_switch:
-            return SRA_SWITCH_UNAVAILABLE
         needed = managed_engines | {
             engine for _, control in native_accounts for engine in control.engines
         }
@@ -744,7 +737,7 @@ class HSRExpander(UserExpander[HSRConfig]):
                 "SRA 设置中开启了云游戏，SRA 任务将运行云·星穹铁道而不是本地客户端；"
                 "如需本地运行，请在 SRA 设置中关闭云游戏"
             )
-        if not cloud and "M7A" in self.run_engines and managed_needs_switch:
+        if not cloud and sra_login and "M7A" in self.run_engines and managed_needs_switch:
             m7a_path = resolve_script_path(script_config, "M7A")
             accounts_dir = Path(m7a_path) / "settings" / "accounts"
             try:

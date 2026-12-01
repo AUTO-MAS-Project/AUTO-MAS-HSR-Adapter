@@ -62,7 +62,6 @@ from .engines import (
     make_sra_control,
 )
 from .history import save_hsr_user_history
-from .shared.credentials import SRA_SWITCH_UNAVAILABLE
 from .shared.log_detect import (
     HSR_CLOUD_REMAINING_WARN_MINUTES,
     detect_cloud_login_required,
@@ -1212,7 +1211,9 @@ class HSRAutoProxyTask(AutoProxyWorker):
         sra_available = bool(sra_path.strip()) and sra_exe_path.is_file()
         if not sra_available:
             if needs_switch:
-                raise RuntimeError(SRA_SWITCH_UNAVAILABLE)
+                raise RuntimeError(
+                    "本地切号需要可用的 SRA 引擎。请启用 SRA 并设置路径后重试"
+                )
             return HSRLoginPlan(
                 mode="m7a_fallback",
                 sra_exe_path=sra_exe_path,
@@ -1427,7 +1428,6 @@ class HSRAutoProxyTask(AutoProxyWorker):
         m7a_path: str,
         m7a_runner: M7ARunner,
         sra_exe_path: Path,
-        login_plan: HSRLoginPlan,
         script_id: str,
         temp_files: list[Path],
     ) -> list[HSRRunItem]:
@@ -1489,16 +1489,7 @@ class HSRAutoProxyTask(AutoProxyWorker):
         else:
             self._append_log(f"账号「{user_name}」周常跳过：{weekly_skip_reason}")
 
-        return self._with_login_items_for_queue(
-            items,
-            user_item=user_item,
-            user_cfg=user_cfg,
-            user_name=user_name,
-            uid=uid,
-            login_plan=login_plan,
-            script_id=script_id,
-            temp_files=temp_files,
-        )
+        return items
 
     @staticmethod
     def _remaining_items_after(
@@ -1931,7 +1922,36 @@ class HSRAutoProxyTask(AutoProxyWorker):
             # 运行器在账号之间复用，逐行回调要换成当前账号的（云登录提醒、剩余时长
             # 与 LastLogin 都按当前账号记）。
             m7a_runner.set_output_line_callback(self._on_m7a_output_line)
-        login_plan = self._build_login_plan(user_cfg=user_cfg, sra_path=sra_path)
+
+        # 物化前归档本账号字段侧车（_build_user_queue 会把托管字段注入原生
+        # 配置；指纹去重，失败只记日志不阻断运行——native 池由 manager
+        # prepare 在任务级一次性归档）
+        archive_mas_runtime_backup(
+            script_id, uid, read_mas_overlay(user_cfg, self.script_config)
+        )
+
+        work_items = self._build_user_queue(
+            user_item=user_item,
+            user_cfg=user_cfg,
+            plan=plan,
+            user_name=user_name,
+            uid=uid,
+            m7a_path=m7a_path,
+            m7a_runner=m7a_runner,
+            sra_exe_path=Path(sra_path) / "SRA-cli.exe",
+            script_id=script_id,
+            temp_files=self.temp_files,
+        )
+        if not work_items:
+            self.steps_count = 0
+            await self._finish_empty_queue(user_item, user_name)
+            return
+
+        try:
+            login_plan = self._build_login_plan(user_cfg=user_cfg, sra_path=sra_path)
+        except RuntimeError:
+            await self._start_user_log(user_item, user_name)
+            raise
         if login_plan.uses_sra_start_game:
 
             def build_restart_login_item(phase: HSRPhase) -> HSRRunItem:
@@ -1950,31 +1970,17 @@ class HSRAutoProxyTask(AutoProxyWorker):
         else:
             self._restart_login_item_factory = None
 
-        # 物化前归档本账号字段侧车（_build_user_queue 会把托管字段注入原生
-        # 配置；指纹去重，失败只记日志不阻断运行——native 池由 manager
-        # prepare 在任务级一次性归档）
-        archive_mas_runtime_backup(
-            script_id, uid, read_mas_overlay(user_cfg, self.script_config)
-        )
-
-        full_queue = self._build_user_queue(
+        full_queue = self._with_login_items_for_queue(
+            work_items,
             user_item=user_item,
             user_cfg=user_cfg,
-            plan=plan,
             user_name=user_name,
             uid=uid,
-            m7a_path=m7a_path,
-            m7a_runner=m7a_runner,
-            sra_exe_path=login_plan.sra_exe_path,
             login_plan=login_plan,
             script_id=script_id,
             temp_files=self.temp_files,
         )
         self.steps_count = len(full_queue)
-
-        if not full_queue:
-            await self._finish_empty_queue(user_item, user_name)
-            return
 
         permanent_failures: list[HSRRunItem] = []
         pending_daily = {

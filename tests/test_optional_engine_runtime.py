@@ -36,6 +36,7 @@ from tests.config_support import activate_config
         ("M7A", "independent", False, "switch"),
         ("M7A", "independent", False, "quota-already-switch"),
         ("M7A", "independent", False, "no-work"),
+        ("M7A", "independent", False, "weekly-done-switch"),
     ],
 )
 async def test_local_task_with_a_disabled_engine(
@@ -49,8 +50,13 @@ async def test_local_task_with_a_disabled_engine(
 ):
     other = "SRA" if engine == "M7A" else "M7A"
     crosses_week = scenario == "week"
+    weekly_done = scenario == "weekly-done-switch"
     reached_quota = scenario in ("quota", "quota-already-switch")
-    needs_switch = scenario in ("switch", "no-work", "quota-already-switch")
+    needs_switch = weekly_done or scenario in (
+        "switch",
+        "no-work",
+        "quota-already-switch",
+    )
     root = isolated_app_paths.work_path
     work = root / "mas"
     work.mkdir()
@@ -81,7 +87,7 @@ async def test_local_task_with_a_disabled_engine(
         )
     )
     account_data = {}
-    if crosses_week:
+    if crosses_week or weekly_done:
         account_data = {
             "WeeklyCompletedThisWeek": True,
             "WeeklyLastResetWeek": "2026-W48",
@@ -98,14 +104,30 @@ async def test_local_task_with_a_disabled_engine(
             "Control": {other: explicit_disabled},
             "TaskSwitch": {
                 "Daily": False,
-                "ReceiveRewards": not crosses_week and scenario != "no-work",
-                "DivergentUniverse": crosses_week,
+                "ReceiveRewards": not crosses_week
+                and not weekly_done
+                and scenario != "no-work",
+                "DivergentUniverse": crosses_week or weekly_done,
                 "CurrencyWars": False,
             },
             "Managed": {"TaskMapping": f'{{"ReceiveRewards":"{other}"}}'},
             "Data": account_data,
         },
     )
+    follows = weekly_done or scenario == "switch"
+    if follows:
+        next_uid = config.users.add(
+            HSRUserConfig,
+            payload={
+                "Info": {"Name": "后续账号", "Base": "independent", "Status": True},
+                "TaskSwitch": {
+                    "Daily": False,
+                    "ReceiveRewards": True,
+                    "DivergentUniverse": False,
+                    "CurrencyWars": False,
+                },
+            },
+        )
     await config.users.commit()
     monkeypatch.setattr(Config, "ScriptConfig", {config.uid: config})
 
@@ -121,6 +143,11 @@ async def test_local_task_with_a_disabled_engine(
     node = script.users.add(
         TaskUserItem, payload={"info": {"user_id": str(uid), "name": "HSR"}}
     )
+    if follows:
+        next_node = script.users.add(
+            TaskUserItem,
+            payload={"info": {"user_id": str(next_uid), "name": "后续账号"}},
+        )
     await script.users.commit()
     await task.set_current_index(0)
 
@@ -146,14 +173,14 @@ async def test_local_task_with_a_disabled_engine(
 
     expander = hsr_manager.HSRExpander(script, config)
     expander.history = TaskHistorySession(task)
-    if crosses_week or reached_quota:
+    if crosses_week or weekly_done or reached_quota:
         server_tz = timezone(timedelta(hours=4))
         now = datetime(2026, 11, 29, 23, 59, tzinfo=server_tz)
         monkeypatch.setattr(
             AutoProxy, "_server_day_clock", lambda value=None: value or now
         )
         monkeypatch.setattr(hsr_manager, "_server_day_clock", lambda: now)
-        if scenario != "quota-already-switch":
+        if crosses_week or scenario == "quota":
             prepare = expander.prepare
 
             async def prepare_across_week():
@@ -165,28 +192,31 @@ async def test_local_task_with_a_disabled_engine(
     before = config.users[uid].Data.model_dump(mode="json")
     await expander.run()
 
+    if follows:
+        assert expander.error is None, str(expander.error)
+        assert script.users[next_node].status == "完成"
+        managed_run.assert_awaited_once()
+        assert {call.args[0] for call in kill.await_args_list} == {
+            roots["M7A"] / executable_names["M7A"]
+        }
+        assert config.users[uid].Data.model_dump(mode="json") == before
+        if weekly_done:
+            assert script.users[node].status == "完成"
+            assert "本轮无需执行，已跳过" in script.users[node].info.result
+        else:
+            assert script.users[node].status == "异常"
+            assert "本地切号需要可用的 SRA 引擎" in script.users[node].info.result
+        return
+
     if scenario in ("no-work", "quota-already-switch"):
         assert expander.error is None, str(expander.error)
         assert script.users[node].status == (
-            "完成" if scenario == "no-work" else "跳过"
+            "跳过" if reached_quota else "完成"
         )
         if scenario == "no-work":
             kill.assert_not_called()
         managed_run.assert_not_called()
         assert config.users[uid].Data.model_dump(mode="json") == before
-        return
-
-    if needs_switch:
-        assert "本地切号需要可用的 SRA 引擎" in str(expander.error)
-        managed_run.assert_not_called()
-        kill.assert_not_called()
-        assert config.users[uid].Data.model_dump(mode="json") == before
-        with pytest.raises(RuntimeError, match="本地切号需要可用的 SRA 引擎"):
-            AutoProxy.HSRAutoProxyTask._build_login_plan(
-                SimpleNamespace(script_config=config),
-                user_cfg=config.users[uid],
-                sra_path=str(roots["SRA"]),
-            )
         return
 
     if explicit_disabled:
