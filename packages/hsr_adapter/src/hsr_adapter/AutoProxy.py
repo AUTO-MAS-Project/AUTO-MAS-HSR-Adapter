@@ -62,6 +62,7 @@ from .engines import (
     make_sra_control,
 )
 from .history import save_hsr_user_history
+from .shared.credentials import SRA_SWITCH_UNAVAILABLE
 from .shared.log_detect import (
     HSR_CLOUD_REMAINING_WARN_MINUTES,
     detect_cloud_login_required,
@@ -1207,14 +1208,17 @@ class HSRAutoProxyTask(AutoProxyWorker):
         sra_exe_path = Path(sra_path) / "SRA-cli.exe"
         if is_cloud_platform(self.script_config):
             return HSRLoginPlan(mode="cloud", sra_exe_path=sra_exe_path)
-        sra_available = bool(sra_path.strip()) and sra_exe_path.exists()
+        needs_switch = user_needs_account_switch(user_cfg)
+        sra_available = bool(sra_path.strip()) and sra_exe_path.is_file()
         if not sra_available:
+            if needs_switch:
+                raise RuntimeError(SRA_SWITCH_UNAVAILABLE)
             return HSRLoginPlan(
                 mode="m7a_fallback",
                 sra_exe_path=sra_exe_path,
             )
 
-        mode = "sra_switch" if user_needs_account_switch(user_cfg) else "sra_remembered"
+        mode = "sra_switch" if needs_switch else "sra_remembered"
         return HSRLoginPlan(
             mode=mode,
             sra_exe_path=sra_exe_path,
@@ -1874,6 +1878,11 @@ class HSRAutoProxyTask(AutoProxyWorker):
 
         await self._restart_game(user_name, "补跑失败任务前")
 
+    async def _finish_empty_queue(self, user_item: UserItem, user_name: str) -> None:
+        await self._start_user_log(user_item, user_name)
+        self._append_log(f"账号「{user_name}」本轮没有需要执行的 HSR 任务")
+        await self._finish_current_user_log("HSR 本轮无需执行，已跳过")
+
     async def main_logic(self):
         """执行当前账号的 HSR 队列。"""
 
@@ -1885,7 +1894,13 @@ class HSRAutoProxyTask(AutoProxyWorker):
         plan = resolve_plan(user_cfg, self.script_config)
         if plan is None:
             raise RuntimeError(f"账号「{user_name}」为原生来源，不能进入 MAS 托管队列")
+        self.user_start_time = datetime.now()
         assignments = self.expander.managed_assignments[uid]
+        if not assignments:
+            self.steps_count = 0
+            await self._finish_empty_queue(user_item, user_name)
+            return
+
         m7a_path = (
             resolve_script_path(self.script_config, "M7A")
             if "M7A" in assignments.values()
@@ -1893,12 +1908,11 @@ class HSRAutoProxyTask(AutoProxyWorker):
         )
         sra_path = (
             resolve_script_path(self.script_config, "SRA")
-            if assignments and "SRA" in self.expander.run_engines
+            if "SRA" in self.expander.run_engines
             else ""
         )
         script_id = self.script_info.script_id
         retry_limit = self._get_run_times_limit()
-        self.user_start_time = datetime.now()
 
         m7a_runner = self.runtime.m7a_runner
         if m7a_path:
@@ -1959,9 +1973,7 @@ class HSRAutoProxyTask(AutoProxyWorker):
         self.steps_count = len(full_queue)
 
         if not full_queue:
-            await self._start_user_log(user_item, user_name)
-            self._append_log(f"账号「{user_name}」本轮没有需要执行的 HSR 任务")
-            await self._finish_current_user_log("HSR 本轮无需执行，已跳过")
+            await self._finish_empty_queue(user_item, user_name)
             return
 
         permanent_failures: list[HSRRunItem] = []

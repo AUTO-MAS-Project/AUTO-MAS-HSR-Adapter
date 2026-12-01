@@ -4,6 +4,8 @@ from auto_mas_core.host.utils import get_logger
 
 logger = get_logger("HSR 切号")
 
+SRA_SWITCH_UNAVAILABLE = "本地切号需要可用的 SRA 引擎。请启用 SRA 并设置路径后重试"
+
 
 def _user_credential(user_config: Any, key: str) -> str:
     """Read the old-dev account credential from ``Info``."""
