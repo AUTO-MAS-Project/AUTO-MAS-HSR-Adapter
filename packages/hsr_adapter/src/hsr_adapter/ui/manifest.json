@@ -3,14 +3,16 @@
   "pages": {
     "account": {
       "web": {
-        "entry": "account.html",
-        "panelApi": 1
+        "entry": "account.js",
+        "panelApi": 2,
+        "styles": ["editor.css"]
       }
     },
     "installation": {
       "web": {
-        "entry": "installation.html",
-        "panelApi": 1
+        "entry": "installation.js",
+        "panelApi": 2,
+        "styles": ["editor.css"]
       }
     }
   },
