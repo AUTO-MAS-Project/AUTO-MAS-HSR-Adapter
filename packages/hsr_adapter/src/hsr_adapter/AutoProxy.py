@@ -72,11 +72,9 @@ from .shared.log_detect import (
     parse_cloud_remaining,
     select_failure_summary_lines,
 )
-from .shared.settings import resolve_run_engines
 from .task_mapping import (
     HSR_TASK_MODULES,
     engine_label,
-    resolve_script_assignment,
 )
 from .tools.account_switch import (
     HSR_GAME_PROCESS_NAME,
@@ -300,6 +298,7 @@ class HSRAutoProxyTask(AutoProxyWorker):
             self.runtime,
             self._append_log,
             self.script_config,
+            engines=self.expander.run_engines,
         )
 
     def _module_timeout_seconds(self, module_key: str) -> int:
@@ -1037,22 +1036,11 @@ class HSRAutoProxyTask(AutoProxyWorker):
         """
 
         items: list[HSRRunItem] = []
-        effective_engines = resolve_run_engines(self.script_config)
-
+        assignments = self.expander.managed_assignments[uid]
         for module in HSR_TASK_MODULES:
-            if module.category != phase:
+            if module.category != phase or module.key not in assignments:
                 continue
-            if not getattr(plan.TaskSwitch, module.key):
-                continue
-
-            # shared 来源时 plan 是脚本配置，其 Managed.TaskMapping 恒为空，
-            # 自然落到托管级 TaskMapping。
-            assigned = resolve_script_assignment(
-                module,
-                self.script_config,
-                user_config=plan,
-                effective_engines=effective_engines,
-            )
+            assigned = assignments[module.key]
             module_daily_eow_enabled = daily_eow_enabled
             redeem_codes_enabled = True
             redeem_code_fingerprint: str | None = None
@@ -1890,7 +1878,6 @@ class HSRAutoProxyTask(AutoProxyWorker):
         """执行当前账号的 HSR 队列。"""
 
         user_item = self.cur_user_item
-        self.expander.reset_managed_baseline(user_item.name)
         uid = user_item.user_id
         user_cfg = self.cur_user_config
         user_name = user_cfg.Info.Name
@@ -1898,14 +1885,24 @@ class HSRAutoProxyTask(AutoProxyWorker):
         plan = resolve_plan(user_cfg, self.script_config)
         if plan is None:
             raise RuntimeError(f"账号「{user_name}」为原生来源，不能进入 MAS 托管队列")
-        m7a_path = resolve_script_path(self.script_config, "M7A")
-        sra_path = resolve_script_path(self.script_config, "SRA")
+        assignments = self.expander.managed_assignments[uid]
+        m7a_path = (
+            resolve_script_path(self.script_config, "M7A")
+            if "M7A" in assignments.values()
+            else ""
+        )
+        sra_path = (
+            resolve_script_path(self.script_config, "SRA")
+            if assignments and "SRA" in self.expander.run_engines
+            else ""
+        )
         script_id = self.script_info.script_id
         retry_limit = self._get_run_times_limit()
         self.user_start_time = datetime.now()
 
         m7a_runner = self.runtime.m7a_runner
         if m7a_path:
+            self.expander.reset_managed_baseline(user_item.name)
             if m7a_runner is None or m7a_runner.root_path != Path(m7a_path):
                 m7a_runner = make_m7a_runner(
                     Path(m7a_path),

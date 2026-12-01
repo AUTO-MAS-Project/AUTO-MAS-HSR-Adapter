@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from . import api_service
 from .config import HSRConfig, HSRUserConfig
+from .engines import engine_enabled
+from .shared.settings import resolve_run_engines
 
 router = APIRouter(prefix="/api/plugin/hsr_adapter", include_in_schema=False)
 Engine = Literal["M7A", "SRA"]
@@ -62,11 +64,11 @@ def _engine_state(engine: Engine) -> Literal["enabled", "missing", "manual"]:
     name = f"hsr_{engine.lower()}"
     record = Config.plugin_registry.by_name(name)
     if record is not None:
-        if record.info.state == "enabled":
+        if record.info.state == "enabled" and engine_enabled(engine):
             return "enabled"
-        if not record.info.enabled:
-            return "manual"
-    return "manual" if name in Config.setting.plugin.uninstalled else "missing"
+        return "manual"
+    uninstalled = getattr(Config.setting.plugin, "uninstalled", ())
+    return "manual" if name in uninstalled else "missing"
 
 
 @router.get("/installation")
@@ -205,10 +207,7 @@ async def source(request: Request, body: SourceSelection):
             and user.Info.Base != "native"
             and not (user.Control.M7A or user.Control.SRA)
         ):
-            patch["Control"] = {
-                "M7A": bool(script.Info.M7APath),
-                "SRA": bool(script.Info.SRAPath) and script.Game.Platform != "Cloud",
-            }
+            patch["Control"] = dict.fromkeys(resolve_run_engines(script), True)
         await user.update(HSRUserConfig.model_validate(patch))
 
 

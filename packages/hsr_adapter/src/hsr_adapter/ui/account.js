@@ -97,7 +97,7 @@ function renderAccount() {
       ),
     );
   if (data.mode === "native") {
-    const available = caps.effective_engines.filter((e) => !data.cloud || e === "M7A");
+    const available = caps.effective_engines;
     const keys = [...new Set([...available, ...["SRA", "M7A"].filter((e) => data.control[e])])];
     for (const engine of keys)
       root.append(

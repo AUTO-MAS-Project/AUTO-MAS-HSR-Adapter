@@ -4,8 +4,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from auto_mas_core import Config, ConfigCollection
+from app.models.config.plugin import PluginRecord, PluginRegistryCollection
+from auto_mas_core import Config, ConfigCollection, Plugin
+from fastapi import FastAPI
+from hsr_adapter import editor
 from hsr_adapter.config import HSRConfig, HSRUserConfig
+from httpx import ASGITransport, AsyncClient
 
 
 @pytest.mark.asyncio
@@ -75,11 +79,7 @@ async def test_old_hsr_account_roundtrip_and_sdk_partial_write():
 
 
 @pytest.mark.asyncio
-async def test_first_path_respects_previous_plugin_choice(monkeypatch):
-    from hsr_adapter import editor
-
-    from app.models.config.plugin import PluginRecord, PluginRegistryCollection
-
+async def test_first_path_respects_previous_plugin_choice(monkeypatch, engine_services):
     records = PluginRegistryCollection.build([PluginRecord])
     await records.activate()
     removed = []
@@ -102,7 +102,112 @@ async def test_first_path_respects_previous_plugin_choice(monkeypatch):
     assert editor._engine_state("SRA") == "manual"
     records[uid].info.enabled = True
     await records[uid].commit()
-    assert editor._engine_state("SRA") == "missing"
+    assert editor._engine_state("SRA") == "manual"
     records[uid].info.state = "enabled"
     await records[uid].commit()
     assert editor._engine_state("SRA") == "enabled"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine,other", [("M7A", "SRA"), ("SRA", "M7A")])
+@pytest.mark.parametrize("other_installed", [False, True])
+async def test_single_engine_editor_ignores_unavailable_engine_path(
+    isolated_app_paths,
+    engine_services,
+    monkeypatch,
+    tmp_path,
+    engine,
+    other,
+    other_installed,
+):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    monkeypatch.delenv("M7A_DATA_DIR", raising=False)
+    Plugin.services.unregister_owner(other)
+    for name in ("M7A", "SRA"):
+        (tmp_path / name).mkdir()
+    if engine == "M7A":
+        (tmp_path / "M7A" / "config.yaml").write_text(
+            "daily_enable: true\n", encoding="utf-8"
+        )
+        (tmp_path / "M7A" / "March7th Assistant.exe").touch()
+    else:
+        profile = tmp_path / "appdata" / "SRA" / "configs" / "Default.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text("{}", encoding="utf-8")
+
+    registry = PluginRegistryCollection.build([PluginRecord])
+    await registry.activate()
+    registry.add(
+        PluginRecord,
+        payload={
+            "info": {
+                "plugin_name": f"hsr_{engine.lower()}",
+                "enabled": True,
+                "state": "enabled",
+            }
+        },
+    )
+    if other_installed:
+        registry.add(
+            PluginRecord,
+            payload={"info": {"plugin_name": f"hsr_{other.lower()}", "enabled": False}},
+        )
+    await registry.commit()
+    monkeypatch.setattr(Config, "plugin_registry", registry)
+
+    scripts = ConfigCollection.build([HSRConfig])
+    await scripts.activate()
+    sid = scripts.add(
+        HSRConfig,
+        payload={"Info": {f"{name}Path": tmp_path / name for name in ("M7A", "SRA")}},
+    )
+    await scripts.commit()
+    script = scripts[sid]
+    uid = script.users.add(HSRUserConfig, payload={"Info": {"Base": "independent"}})
+    await script.users.commit()
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+
+    monkeypatch.setattr(Plugin, "validate_frontend_activation", lambda *_: object())
+    monkeypatch.setattr(
+        Plugin, "frontend_block_pages", lambda _: ("installation", "account")
+    )
+    app = FastAPI()
+    app.include_router(editor.router)
+    headers = {
+        "x-plugin-ui-provider": "hsr_adapter",
+        "x-plugin-ui-activation": "test",
+        "x-plugin-ui-script": str(sid),
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/api/plugin/hsr_adapter/installation",
+            headers={**headers, "x-plugin-ui-page": "installation"},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["engines"] == {
+            engine: "enabled",
+            other: "manual" if other_installed else "missing",
+        }
+        assert data["capabilities"]["configured_engines"] == ["M7A", "SRA"]
+        assert data["capabilities"]["effective_engines"] == [engine]
+
+        headers.update({"x-plugin-ui-page": "account", "x-plugin-ui-user": str(uid)})
+        response = await client.get("/api/plugin/hsr_adapter/account", headers=headers)
+        assert response.status_code == 200, response.text
+        plan = response.json()["managed"]
+        assert plan["tasks"] and all(
+            task["engines"] == [engine] for task in plan["tasks"]
+        )
+        assert set(plan["task_mapping"].values()) == {engine}
+
+        response = await client.post(
+            "/api/plugin/hsr_adapter/source",
+            headers=headers,
+            json={"mode": "native"},
+        )
+        assert response.status_code == 200, response.text
+        assert getattr(script.users[uid].Control, engine)
+        assert not getattr(script.users[uid].Control, other)

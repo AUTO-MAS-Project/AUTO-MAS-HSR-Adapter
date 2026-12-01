@@ -30,7 +30,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from auto_mas_core import AutoProxyWorker, Plugin, UserExpander
+from auto_mas_core import AutoProxyWorker, UserExpander
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_script_update import (
     ScriptUpdateRequest,
@@ -57,6 +57,7 @@ from . import runtime_snapshot
 from .AutoProxy import HSRAutoProxyTask, _server_day_clock, resolve_daily_native_modes
 from .engines import (
     disable_sra_windows_notifications,
+    engine_enabled,
     hold_engines,
     load_m7a_native_config,
     load_m7a_yaml,
@@ -69,13 +70,12 @@ from .engines import (
 from .history import save_hsr_user_history
 from .runtime_log import HSRRunLog
 from .shared.paths import get_sra_app_data_dir
-from .shared.settings import resolve_run_engines
+from .shared.settings import HSREngine, HSRUserControlSettings, resolve_run_engines
 from .task_mapping import (
     HSR_TASK_MODULES,
     engine_label,
     engine_list,
     resolve_script_assignment,
-    script_supports,
 )
 from .tools.account_switch import (
     HSRAccountSwitcher,
@@ -94,10 +94,10 @@ from .tools.account_switch import (
 from .tools.backup_archive import archive_native_backup
 from .tools.cloud_browser import DEFAULT_DEBUG_PORT, is_port_free
 from .tools.external_locks import (
-    ExternalResources,
     HSRExternalPathLockLease,
     acquire_external_path_locks,
     resolve_external_lock_paths,
+    resolve_restore_lock_paths,
 )
 from .tools.extra_script import run_script_after_task, run_script_before_task
 from .tools.managed_config import list_managed_modules
@@ -156,7 +156,9 @@ class HSRExpander(UserExpander[HSRConfig]):
         self.logs = HSRRunLog(script_info)
         self.runtime = HSRRuntimeState(log_lines=[], completion_writebacks=[])
         self._leases = AsyncExitStack()
-        self.run_engines = resolve_run_engines(config)
+        self.run_engines: tuple[HSREngine, ...] = ()
+        self.native_controls: dict[str, HSRUserControlSettings] = {}
+        self.managed_assignments: dict[str, dict[str, HSREngine]] = {}
         self.accounts = ()
         self.begin_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.temp_path = Config.data_path / self.script_info.script_id / "Temp"
@@ -299,18 +301,8 @@ class HSRExpander(UserExpander[HSRConfig]):
         if not root.exists():
             return
         document = runtime_snapshot.load_manifest(root)
-        engines = resolve_run_engines(self.script_config, platform=document["platform"])
-        resources = resolve_external_lock_paths(self.script_config, engines)
-        # 旧客户端快照也可能在切到云平台后恢复。SRA 的原件按文件恢复，
-        # 只需锁定其物理路径；停用的引擎无需为此加载。
-        if (
-            "SRA" not in self.run_engines
-            and Plugin.services.get("hsr.sra.v1.acquire") is None
-        ):
-            resources = ExternalResources(
-                resources.keys,
-                tuple(engine for engine in resources.engines if engine != "SRA"),
-            )
+        engines = tuple(engine for engine in ("M7A", "SRA") if engine in document["roots"])
+        resources = resolve_restore_lock_paths(self.script_config, engines)
         lease = await acquire_external_path_locks(resources, wait=False)
         try:
             for engine in engines:
@@ -564,6 +556,7 @@ class HSRExpander(UserExpander[HSRConfig]):
             self.runtime,
             self._append_log,
             self.script_config,
+            engines=self.run_engines,
         )
 
     async def _close_game_if_needed(self) -> None:
@@ -592,149 +585,118 @@ class HSRExpander(UserExpander[HSRConfig]):
             self.lock_user_group(tuple(self.script_info.users.values()))
         )
         script_config = self.script_config
-        self._leases.enter_context(hold_engines(script_config, self.run_engines))
         await self._recover_previous_snapshot()
         cloud = is_cloud_platform(script_config)
-        # 云平台没有本地客户端，「MAS 管理游戏」只对客户端有意义。
         game_management_enabled = (
             is_game_management_enabled(script_config) and not cloud
         )
+        if not self.accounts:
+            return "未找到任何可执行账号，请确保至少有一个启用且剩余天数不为 0 的账号"
+        if cloud and not engine_enabled("M7A"):
+            return "MAS 云·星穹铁道需要三月七引擎，请在插件中心启用三月七"
 
-        m7a_path = resolve_script_path(script_config, "M7A")
-        sra_path = resolve_script_path(script_config, "SRA")
-        effective_engines = self.run_engines
-
-        if cloud:
-            cloud_error = self._check_cloud_prerequisites(script_config)
-            if cloud_error:
-                return cloud_error
-        elif not m7a_path and not sra_path:
-            return "未配置任何脚本路径，请至少填写三月七或 SRA 路径"
-
-        for module in HSR_TASK_MODULES:
-            raw_assigned = getattr(script_config.TaskMapping, module.key)
-            if not script_supports(module.key, raw_assigned):
-                return (
-                    f"模块「{module.name}」的分配脚本 '{raw_assigned}' "
-                    f"不被该模块支持（仅支持：{engine_list(module.supported_scripts)}）"
-                )
-
-        m7a_available = False
-        sra_available = False
-
-        if m7a_path:
-            m7a_exe = Path(m7a_path) / "March7th Assistant.exe"
-            if not m7a_exe.exists():
-                return f"三月七路径中未找到 March7th Assistant.exe：{m7a_exe}"
-            m7a_available = True
-
-        # 云平台不用 SRA：SRA 路径有没有、可不可用都不影响。
-        if sra_path and not cloud:
-            sra_exe = Path(sra_path) / "SRA-cli.exe"
-            if not sra_exe.exists():
-                return f"SRA 路径中未找到 SRA-cli.exe：{sra_exe}"
-            sra_available = True
-
-        has_executable_user = False
-        has_direct_user = False
-        m7a_needed = False
-        sra_needed = False
+        candidates = resolve_run_engines(script_config)
+        native_accounts = []
+        managed_engines: set[HSREngine] = set()
         managed_user_count = 0
         managed_users_with_credentials = 0
-        # 原生来源账号共用同一份三月七 config.yaml，原生云模式的提示只说一次。
-        m7a_native_cloud_warned = False
-        enabled_module_keys: set[str] = set()
-        # (计划, 账号配置, 账号名称, 体力模块实际执行引擎)；关卡预检放到原生配置
-        # 可用性确认之后再做，免得把「配置文件不存在」这种更根本的问题盖住。
-        daily_stage_checks: list[tuple[Any, HSRUserConfig, str, str]] = []
+        daily_stage_checks: list[tuple[Any, HSRUserConfig, str, HSREngine]] = []
 
         for user_node, user_config in self.accounts:
             uid = user_node.info.user_id
-            has_executable_user = True
-
-            control = resolve_user_control(user_config, script_config=script_config)
             user_name = str(user_config.Info.Name or uid)
+            control = resolve_user_control(user_config, script_config=script_config)
             if control.mode == "direct":
-                has_direct_user = True
                 if cloud and "SRA" in control.engines:
                     return (
                         f"账号「{user_name}」启用了 SRA 原生模式，"
                         "云·星穹铁道不支持 SRA 原生模式，请改用三月七原生模式"
                     )
                 if not control.engines:
-                    return f"账号「{user_name}」尚未启用任何原生模式引擎"
+                    return f"账号「{user_name}」没有可用的原生引擎，请检查引擎启用状态和脚本路径"
                 for engine in control.engines:
-                    # 原生来源直接跑脚本当前的原生配置：CLI/Assistant 可执行与
-                    # 原生配置文件都是硬条件。
-                    script_root = resolve_script_path(script_config, engine)
-                    label = engine_label(engine, left=False)
-                    unavailable = f"账号「{user_name}」{label}原生模式不可用："
-                    if not script_root:
-                        return f"{unavailable}未配置原生脚本路径"
-                    executable = Path(script_root) / (
-                        "SRA-cli.exe" if engine == "SRA" else "March7th Assistant.exe"
-                    )
-                    if not executable.is_file():
-                        return f"{unavailable}原生执行文件不存在：{executable}"
-                    native_config = native_provider(engine).native_config_path(
-                        script_config
-                    )
-                    if not native_config.is_file():
-                        return (
-                            f"{unavailable}{label}原生配置不存在：{native_config}，"
-                            f"请先在{engine_label(engine)}中保存一次设置"
-                        )
-                if (
-                    not cloud
-                    and "M7A" in control.engines
-                    and not m7a_native_cloud_warned
-                ):
-                    m7a_native_cloud_warned = self._warn_m7a_native_cloud_game(
-                        script_config
-                    )
-                if cloud:
-                    # 原生来源不改账号配置：云浏览器必须开在三月七自己配置的调试端口上。
-                    port = self._m7a_direct_debug_port(script_config)
-                    if not is_port_free(port):
-                        return (
-                            f"账号「{user_name}」三月七原生模式不可用：三月七配置的浏览器"
-                            f"调试端口 {port} 已被占用，请在三月七设置中修改"
-                        )
-                # 原生来源由脚本原生配置承载完整计划，跳过 MAS 模块队列和凭证检查。
+                    label = engine_label(engine)
+                    if not engine_enabled(engine):
+                        return f"账号「{user_name}」所选的{label}原生引擎未启用或不可用"
+                    if engine not in candidates:
+                        return f"账号「{user_name}」未配置{label}原生脚本路径"
+                native_accounts.append((user_name, control))
+                self.native_controls[uid] = control
                 continue
 
-            managed_user_count += 1
-            if user_needs_account_switch(user_config):
-                managed_users_with_credentials += 1
-
-            # 任务开关、副本与引擎分配读计划（shared 来源 = 脚本配置上的共享计划），
-            # 账号与完成态仍读账号配置。
             plan = resolve_plan(user_config, script_config)
             assert plan is not None
+            assignments: dict[str, HSREngine] = {}
             for module in HSR_TASK_MODULES:
-                if getattr(plan.TaskSwitch, module.key):
-                    enabled_module_keys.add(module.key)
-                    assigned = resolve_script_assignment(
-                        module,
-                        script_config,
-                        user_config=plan,
-                        effective_engines=effective_engines,
+                if not getattr(plan.TaskSwitch, module.key):
+                    continue
+                assigned = resolve_script_assignment(
+                    module,
+                    script_config,
+                    user_config=plan,
+                    effective_engines=candidates,
+                )
+                if assigned not in candidates:
+                    label = engine_label(assigned)
+                    return (
+                        f"账号「{user_name}」模块「{module.name}」需要{label}，"
+                        "请检查引擎启用状态和脚本路径"
                     )
-                    if module.key == "Daily":
-                        daily_stage_checks.append(
-                            (plan, user_config, user_name, assigned)
-                        )
-                    if assigned == "SRA":
-                        sra_needed = True
-                    if assigned == "M7A":
-                        m7a_needed = True
-                    if assigned == "M7A" and not m7a_available:
-                        return f"账号「{user_name}」模块「{module.name}」分配给了三月七，但三月七路径不可用"
-                    if assigned == "SRA" and not sra_available:
-                        return f"账号「{user_name}」模块「{module.name}」分配给了 SRA，但 SRA 路径不可用"
+                assignments[module.key] = assigned
+                if module.key == "Daily":
+                    daily_stage_checks.append((plan, user_config, user_name, assigned))
+            self.managed_assignments[uid] = assignments
+            if assignments:
+                managed_engines.update(assignments.values())
+                managed_user_count += 1
+                if user_needs_account_switch(user_config):
+                    managed_users_with_credentials += 1
 
-        if not has_executable_user:
-            return "未找到任何可执行账号，请确保至少有一个启用且剩余天数不为 0 的账号"
+        # SRA StartGame can be needed even when every managed module runs on M7A.
+        sra_login = bool(managed_user_count and "SRA" in candidates)
+        needed = managed_engines | {
+            engine for _, control in native_accounts for engine in control.engines
+        }
+        if sra_login:
+            needed.add("SRA")
+        self.run_engines = tuple(engine for engine in candidates if engine in needed)
+        self._leases.enter_context(hold_engines(script_config, self.run_engines))
+
+        if cloud:
+            cloud_error = self._check_cloud_prerequisites(script_config)
+            if cloud_error:
+                return cloud_error
+
+        for engine in self.run_engines:
+            name = "SRA-cli.exe" if engine == "SRA" else "March7th Assistant.exe"
+            executable = Path(resolve_script_path(script_config, engine)) / name
+            if not executable.is_file():
+                label = engine_label(engine, left=False)
+                return f"{label}路径中未找到 {name}：{executable}"
+
+        m7a_native_cloud_warned = False
+        for user_name, control in native_accounts:
+            for engine in control.engines:
+                label = engine_label(engine, left=False)
+                native_config = native_provider(engine).native_config_path(
+                    script_config
+                )
+                if not native_config.is_file():
+                    return (
+                        f"账号「{user_name}」{label}原生配置不存在：{native_config}，"
+                        f"请先在{engine_label(engine)}中保存一次设置"
+                    )
+            if not cloud and "M7A" in control.engines and not m7a_native_cloud_warned:
+                m7a_native_cloud_warned = self._warn_m7a_native_cloud_game(
+                    script_config
+                )
+            if cloud:
+                port = self._m7a_direct_debug_port(script_config)
+                if not is_port_free(port):
+                    return (
+                        f"账号「{user_name}」三月七原生模式不可用：三月七配置的浏览器"
+                        f"调试端口 {port} 已被占用，请在三月七设置中修改"
+                    )
 
         # 后端未提权时：MAS 起游戏会 WinError 740，直接拦下；不管游戏时只提示，
         # SRA 带 --no-admin 原地继续，三月七会另起提权进程并被判为失败。
@@ -752,37 +714,28 @@ class HSRExpander(UserExpander[HSRConfig]):
                 "建议以管理员身份运行 AUTO-MAS"
             )
 
-        if game_management_enabled and (enabled_module_keys or has_direct_user):
+        if game_management_enabled and self.run_engines:
             if not str(client_executable_path(script_config) or "").strip():
                 return "请设置游戏路径"
             game_exe_path = resolve_game_executable_path(script_config)
             if not game_exe_path.exists():
                 return f"游戏启动文件不存在：{game_exe_path}"
 
-        # 切号只能通过 SRA StartGame 完成（M7A 原生配置里不写账号密码）。
-        # 缺少 SRA 路径时 _build_login_plan 会直接回落到 m7a_fallback，队列里
-        # 不再插入 StartGame，而游戏已在运行时启动环节又会跳过——于是切号被
-        # 静默跳过，多个账号全跑在同一个已登录账号上，还各自写回完成态。
-        # 只在确实配了账密时才管：没配账密的用户本来就依赖当前登录态，
-        # 有没有 SRA 都是同一个账号，不该被这条拦住。
-        # 云平台按账号分浏览器 profile，切号不经 SRA，不适用。
-        if not cloud and not sra_available and managed_users_with_credentials:
+        if not cloud and not sra_login and managed_users_with_credentials:
             if managed_user_count > 1:
                 return (
                     f"有 {managed_users_with_credentials} 个启用的托管账号配置了账号密码，"
-                    "但未配置 SRA 路径。切换账号只能通过 SRA 完成，"
-                    "否则所有账号都会跑在同一个已登录账号上。"
-                    "请填写 SRA 路径，或只保留一个启用的托管账号"
+                    "本地切号需要可用的 SRA 引擎。请启用 SRA 并设置路径，"
+                    "或只保留一个需要运行的托管账号"
                 )
             self._append_log(
-                "未配置 SRA 路径，本轮不会登录到所填账号，"
-                "将直接使用游戏当前已登录的账号"
+                "SRA 引擎不可用，本轮不会登录到所填账号，将直接使用游戏当前已登录的账号"
             )
 
         try:
-            if m7a_needed:
+            if "M7A" in managed_engines:
                 load_m7a_native_config(script_config)
-            if sra_needed:
+            if "SRA" in managed_engines:
                 # 脚本配置的档案不存在时 resolve 会静默回退；运行日志里要说清。
                 profile = resolve_sra_profile_selection(script_config)
                 if profile.fallback and profile.fallback_reason:
@@ -793,12 +746,13 @@ class HSRExpander(UserExpander[HSRConfig]):
 
         # 以下两条只提示不阻断：MAS 不按次改写 SRA 的云游戏开关，也不接管三月七
         # 自己保存的账号。
-        if sra_available and sra_cloud_game_enabled():
+        if "SRA" in self.run_engines and sra_cloud_game_enabled():
             self._append_log(
                 "SRA 设置中开启了云游戏，SRA 任务将运行云·星穹铁道而不是本地客户端；"
                 "如需本地运行，请在 SRA 设置中关闭云游戏"
             )
-        if not cloud and m7a_available and managed_users_with_credentials:
+        if not cloud and "M7A" in self.run_engines and managed_users_with_credentials:
+            m7a_path = resolve_script_path(script_config, "M7A")
             accounts_dir = Path(m7a_path) / "settings" / "accounts"
             try:
                 has_m7a_accounts = accounts_dir.is_dir() and any(accounts_dir.iterdir())
@@ -822,7 +776,7 @@ class HSRExpander(UserExpander[HSRConfig]):
                 seen=precheck_seen,
             )
 
-        if sra_available:
+        if sra_login:
             return self._validate_sra_user_credentials()
 
         return None
@@ -960,14 +914,8 @@ class HSRExpander(UserExpander[HSRConfig]):
     def _validate_sra_user_credentials(self) -> str | None:
         """校验启用账号的 SRA 登录/切号凭证。"""
 
-        for _, user_config in self.accounts:
-            if (
-                resolve_user_control(
-                    user_config,
-                    script_config=self.script_config,
-                ).mode
-                == "direct"
-            ):
+        for user, user_config in self.accounts:
+            if not self.managed_assignments.get(user.info.user_id):
                 continue
             user_name = user_config.Info.Name
             result = check_user_credentials(user_config, user_name)
@@ -1016,6 +964,8 @@ class HSRExpander(UserExpander[HSRConfig]):
         """锁定配置并完成外部脚本的任务前准备。"""
 
         await self.select_game_session()
+        if not self.run_engines:
+            return
         try:
             external_paths = resolve_external_lock_paths(
                 self.script_config,
@@ -1045,6 +995,7 @@ class HSRExpander(UserExpander[HSRConfig]):
                 archive_native_backup(
                     Path(m7a_root) if m7a_root else None,
                     get_sra_app_data_dir(),
+                    include_m7a="M7A" in self.run_engines,
                     include_sra="SRA" in self.run_engines,
                 )
             except Exception:
@@ -1066,10 +1017,7 @@ class HSRExpander(UserExpander[HSRConfig]):
             raise
 
     def build_worker(self, user, config):
-        if (
-            resolve_user_control(config, script_config=self.script_config).mode
-            == "direct"
-        ):
+        if user.info.user_id in self.native_controls:
             return HSRNativeWorker(self, user, config)
         return HSRAutoProxyTask(self, user, config)
 
@@ -1077,12 +1025,8 @@ class HSRExpander(UserExpander[HSRConfig]):
         for user, config in self.accounts:
             if self._update_aborted():
                 raise asyncio.CancelledError
-            direct = (
-                resolve_user_control(config, script_config=self.script_config).mode
-                == "direct"
-            )
             if (
-                not direct
+                user.info.user_id in self.managed_assignments
                 and self.task_info.is_queue_task
                 and self._proxy_times_limit_reached(config)
             ):
@@ -1418,7 +1362,7 @@ class HSRNativeWorker(AutoProxyWorker):
 
     async def main_logic(self):
         user_item, user_config = self.user_info, self.user_config
-        control = resolve_user_control(user_config, script_config=self.script_config)
+        control = self.expander.native_controls[user_item.info.user_id]
         user_name = str(user_config.Info.Name or user_item.name)
         started_at = datetime.now().astimezone()
         log_item = LogRecord(status="HSR 脚本原生来源运行中")

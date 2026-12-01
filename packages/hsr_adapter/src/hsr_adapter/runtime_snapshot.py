@@ -72,7 +72,7 @@ def save_manifest(
 
 
 def load_manifest(root: Path) -> dict:
-    """旧清单覆盖当时已配置的所有引擎，新清单保留创建时的平台。"""
+    """读取上轮记录的引擎根；第一版清单没有平台，按客户端处理。"""
     try:
         if root.is_symlink() or root.is_junction():
             raise ValueError("快照根目录是链接")
@@ -87,6 +87,11 @@ def load_manifest(root: Path) -> dict:
             "Client",
         ):
             raise ValueError("未知的快照版本或平台")
+        roots = document["roots"]
+        if not isinstance(roots, dict) or not {"M7A", "SRA"} & roots.keys():
+            raise ValueError("快照未记录引擎根")
+        if document["platform"] == "Cloud" and "SRA" in roots:
+            raise ValueError("云平台快照不应包含 SRA")
         return document
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise RuntimeError(

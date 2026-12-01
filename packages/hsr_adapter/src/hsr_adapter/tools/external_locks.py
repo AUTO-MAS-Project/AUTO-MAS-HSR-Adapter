@@ -17,7 +17,7 @@ from typing import Any
 
 from hsr_adapter.shared.paths import get_sra_app_data_dir
 
-from ..engines import resolve_m7a_config_path, service
+from ..engines import EngineUnavailable, engine_enabled, resolve_m7a_config_path, service
 from .native_control import resolve_script_path
 
 _PATH_LOCKS: dict[str, asyncio.Lock] = {}
@@ -75,6 +75,21 @@ def resolve_external_lock_paths(
             paths.append(resolve_m7a_config_path(root).parent)
     return ExternalResources(
         normalize_external_path_keys(paths), tuple(dict.fromkeys(providers))
+    )
+
+
+def resolve_restore_lock_paths(
+    script_config: Any, engines: tuple[str, ...]
+) -> ExternalResources:
+    """恢复 SRA 文件只需物理路径锁，三月七的位置仍由引擎提供。"""
+    if "M7A" in engines and not engine_enabled("M7A"):
+        raise EngineUnavailable("请先启用三月七引擎以定位并恢复原生配置")
+    resources = resolve_external_lock_paths(script_config, engines)
+    if "SRA" not in engines:
+        return resources
+    return ExternalResources(
+        normalize_external_path_keys((*resources.keys, get_sra_app_data_dir())),
+        tuple(engine for engine in resources.engines if engine_enabled(engine)),
     )
 
 
