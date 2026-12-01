@@ -106,9 +106,7 @@ async def test_native_hsr_panels_served(monkeypatch):
     )
 
 
-def test_wheel_contains_ui_assets(monkeypatch):
-    from setuptools.build_meta import build_wheel
-
+def test_wheel_contains_ui_assets():
     with TemporaryDirectory() as directory:
         root = Path(directory)
         sources = root / "sources"
@@ -116,9 +114,11 @@ def test_wheel_contains_ui_assets(monkeypatch):
         for filename in ("pyproject.toml", "README.md", "LICENSE"):
             copy2(PACKAGE_ROOT / filename, sources)
         copytree(PACKAGE_ROOT / "src" / NAME, sources / "src" / NAME)
-        with monkeypatch.context() as patch:
-            patch.chdir(sources)
-            wheel = root / build_wheel(str(root))
+        subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", str(root), str(sources)],
+            check=True,
+        )
+        wheel = next(root.glob("*.whl"))
         with ZipFile(wheel) as archive:
             names = set(archive.namelist())
             assert {
