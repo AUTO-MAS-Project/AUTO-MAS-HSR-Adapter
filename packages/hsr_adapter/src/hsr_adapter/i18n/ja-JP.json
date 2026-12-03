@@ -97,6 +97,7 @@
   "plugins.hsr_adapter.script.config.Update.SRASource.options.AutoSite": "AUTO-MAS ダウンロードサイト（CDK 不要）",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.AfterRun": "実行前に更新",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.BeforeRun": "実行前に更新",
+  "plugins.hsr_adapter.user.config.Info.Tag.label": "アカウントタグ",
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "管理内で共有",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "スクリプトの設定",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "アカウントごと",

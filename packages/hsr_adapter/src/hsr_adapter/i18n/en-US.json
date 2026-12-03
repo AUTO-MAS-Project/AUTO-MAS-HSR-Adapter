@@ -97,6 +97,7 @@
   "plugins.hsr_adapter.script.config.Update.SRASource.options.AutoSite": "AUTO-MAS download site (no CDK)",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.AfterRun": "Update before running",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.BeforeRun": "Update before running",
+  "plugins.hsr_adapter.user.config.Info.Tag.label": "Account tags",
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "Shared by managed accounts",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "Native configuration",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "Per account",

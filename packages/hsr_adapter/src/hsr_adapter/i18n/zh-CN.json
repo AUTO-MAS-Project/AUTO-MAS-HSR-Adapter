@@ -97,6 +97,7 @@
   "plugins.hsr_adapter.script.config.Update.SRASource.options.AutoSite": "AUTO-MAS 下载站（免 CDK）",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.AfterRun": "运行前更新",
   "plugins.hsr_adapter.script.config.Update.AutoUpdateMode.options.BeforeRun": "运行前更新",
+  "plugins.hsr_adapter.user.config.Info.Tag.label": "账号标签",
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "托管共享",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "脚本原生",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "账号独立",
