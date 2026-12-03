@@ -29,7 +29,10 @@ from pathlib import Path
 from typing import Any
 
 from auto_mas_core import Config
-from auto_mas_core.host.models_schema import (
+from auto_mas_core.host.utils import get_logger
+from pydantic import BaseModel
+
+from .api_models import (
     HSRCapabilitiesData,
     HSRCloudLoginData,
     HSRManagedConfigData,
@@ -37,8 +40,6 @@ from auto_mas_core.host.models_schema import (
     HSRStageOptionsData,
     HSRUpdateData,
 )
-from auto_mas_core.host.utils import get_logger
-
 from .config import HSRConfig as RuntimeHSRConfig
 
 # 这些日志原先由 API 层记录，模块名沿用「托管管理 API」：搬家不改日志上的模块名。
@@ -55,10 +56,10 @@ class HSRApiReply:
 
     code: int = 200
     message: str | None = None
-    data: Any = None
+    data: BaseModel | None = None
 
     @classmethod
-    def error(cls, code: int, message: str, data: Any = None) -> HSRApiReply:
+    def error(cls, code: int, message: str, data: BaseModel | None = None) -> HSRApiReply:
         return cls(code=code, message=message, data=data)
 
     def out_fields(self) -> dict[str, Any]:
@@ -69,7 +70,8 @@ class HSRApiReply:
         if self.message is not None:
             fields["message"] = self.message
         if self.data is not None:
-            fields["data"] = self.data
+            # 旧宿主会用自己的模型校验响应，传字段而非插件模型实例。
+            fields["data"] = self.data.model_dump()
         return fields
 
 
