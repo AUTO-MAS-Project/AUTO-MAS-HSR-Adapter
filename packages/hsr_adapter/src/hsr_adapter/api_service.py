@@ -18,7 +18,7 @@
 
 #   Contact: DLmaster_361@163.com
 
-"""HSR 编辑操作，共用于宿主公开 API 和插件面板。"""
+"""HSR 编辑操作，共用于宿主公开 API、插件工具和面板。"""
 
 from __future__ import annotations
 

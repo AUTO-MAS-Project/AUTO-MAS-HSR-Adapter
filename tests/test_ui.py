@@ -34,6 +34,11 @@ def test_panel_javascript():
     assert [p.name for p in js_files] == ["account.js", "installation.js"]
     for path in js_files:
         subprocess.run(["node", "--check", str(path)], check=True)
+        source = path.read_text(encoding="utf-8")
+        assert "panel.request(" in source
+        assert "panel.saveConfig(" in source
+        assert "fetch(" not in source
+        assert "/api/scripts/hsr/" not in source
 
 
 @pytest.mark.asyncio

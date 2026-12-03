@@ -8,6 +8,7 @@ from app.models.config.plugin import PluginRecord, PluginRegistryCollection
 from auto_mas_core import Config, ConfigCollection, Plugin
 from fastapi import FastAPI
 from hsr_adapter import editor
+from hsr_adapter.adapter import HSRAdapter
 from hsr_adapter.config import HSRConfig, HSRUserConfig
 from httpx import ASGITransport, AsyncClient
 
@@ -172,7 +173,7 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
         Plugin, "frontend_block_pages", lambda _: ("installation", "account")
     )
     app = FastAPI()
-    app.include_router(editor.router)
+    app.include_router(HSRAdapter.api_router)
     headers = {
         "x-plugin-ui-provider": "hsr_adapter",
         "x-plugin-ui-activation": "test",
@@ -181,6 +182,9 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
+        for page in ("account", "installation"):
+            response = await client.get(f"/api/plugin/hsr_adapter/{page}")
+            assert response.status_code == 403
         response = await client.get(
             "/api/plugin/hsr_adapter/installation",
             headers={**headers, "x-plugin-ui-page": "installation"},
