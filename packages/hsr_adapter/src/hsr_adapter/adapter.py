@@ -6,13 +6,17 @@ from auto_mas_core import (
     ScriptTypeDecl,
     TaskMode,
 )
+from fastapi import APIRouter
 
-from . import api_service
+from . import api, api_service, editor
 from .config import HSRConfig, HSRUserConfig
-from .editor import router
 from .expander import HSRExpander
 from .migration import archive_legacy_direct_for_upgrade, migrate_legacy_user_payload
 from .tools.restore_service import RESTORE_POOLS
+
+router = APIRouter()
+router.include_router(editor.router)
+router.include_router(api.router)
 
 
 def game_binding_enabled(config, patch):
