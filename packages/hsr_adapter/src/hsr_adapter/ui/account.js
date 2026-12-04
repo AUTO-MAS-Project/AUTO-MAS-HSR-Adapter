@@ -202,7 +202,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
         })
       }
 
-      function renderStageForm(snapshot, plan, engine, send, fields) {
+      function HSRStageConfig(snapshot, plan, engine, send, fields) {
         const stage = plan.Stage
         const cats = snapshot.stages?.categories || []
         const channel = stage.Channel
@@ -766,7 +766,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                       )
                     : null,
                   task.key === 'Daily'
-                    ? renderStageForm(snapshot, snapshot.plan, engine, send, form?.fields || [])
+                    ? HSRStageConfig(snapshot, snapshot.plan, engine, send, form?.fields || [])
                     : null,
                   renderFieldsForm(form, engine, send),
                 ],
