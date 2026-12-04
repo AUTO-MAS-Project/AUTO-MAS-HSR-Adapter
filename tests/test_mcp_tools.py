@@ -1,10 +1,11 @@
-"""验证插件工具经宿主 MCP 调用，并锁住旧 HSR HTTP 契约。"""
+"""验证插件 MCP/插件 HTTP 工具，并确认宿主旧 HSR HTTP/旧 MCP 工具名已退役。"""
 
 import asyncio
 import json
 from unittest.mock import AsyncMock, call
 
 import app.api as host_api
+import app.core.mcp as mcp_module
 import pytest
 from app.core import Plugin, Publisher
 from app.core.mcp import McpService
@@ -27,7 +28,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 PLUGIN = "hsr_adapter"
-LEGACY = "/api/scripts/hsr"
+LEGACY = "/api/scripts/hsr"  # 已退役路径，仅用于断言 404
 TOOLS = "/api/plugin/hsr_adapter/tools"
 MISSING = {
     "code": 503,
@@ -99,7 +100,7 @@ async def test_hsr_tools_match_legacy_http_without_panel_session(monkeypatch):
         ),
     )
     expected_tools = {f"hsr_{path.replace('-', '_')}" for _, path, *_ in calls}
-    legacy_tools = {
+    retired_hsr_tools = {
         f"get_hsr_{name}_api_api_scripts_hsr_{name}_get"
         for name in ("capabilities", "managed_config", "stage_options", "sra_profiles")
     }
@@ -118,10 +119,12 @@ async def test_hsr_tools_match_legacy_http_without_panel_session(monkeypatch):
         ):
             await session.initialize()
             original_tools = {tool.name for tool in (await session.list_tools()).tools}
-            assert legacy_tools <= original_tools
+            assert retired_hsr_tools.isdisjoint(original_tools)
             assert original_tools.isdisjoint(expected_tools)
+            assert retired_hsr_tools.isdisjoint(mcp_module.MCP_INCLUDED_OPERATIONS)
+            assert retired_hsr_tools.isdisjoint(mcp_module.included_operations(app))
             response = await http.get(f"{LEGACY}/capabilities", params=script)
-            assert response.json() == MISSING
+            assert response.status_code == 404
             response = await http.get(f"{TOOLS}/capabilities", params=script)
             assert response.status_code == 404
             assert response.json()["message"] == "插件未挂载接口"
@@ -145,16 +148,13 @@ async def test_hsr_tools_match_legacy_http_without_panel_session(monkeypatch):
                     f"hsr.adapter.v1.{operation}", gate.wrap(service), owner=PLUGIN
                 )
                 request_data = {"params" if method == "GET" else "json": arguments}
-                legacy = await http.request(method, f"{LEGACY}/{path}", **request_data)
                 public = await http.request(method, f"{TOOLS}/{path}", **request_data)
                 result = await session.call_tool(name, arguments)
                 assert not result.isError
-                assert public.status_code == legacy.status_code == 200
-                assert (
-                    json.loads(result.content[0].text) == public.json() == legacy.json()
-                )
+                assert public.status_code == 200
+                assert json.loads(result.content[0].text) == public.json()
                 assert public.json()["data"] == data.model_dump()
-                assert service.await_args_list == [call(*service_args)] * 3
+                assert service.await_args_list == [call(*service_args)] * 2
 
             result = await session.call_tool(
                 "hsr_update", {**script, "engine": "SRA", "action": "apply"}
@@ -179,6 +179,6 @@ async def test_hsr_tools_match_legacy_http_without_panel_session(monkeypatch):
             assert result.isError
             assert "hsr_capabilities" in result.content[0].text
             response = await http.get(f"{LEGACY}/capabilities", params=script)
-            assert response.json() == MISSING
+            assert response.status_code == 404
     finally:
         await mcp.shutdown()
