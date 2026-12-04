@@ -28,6 +28,7 @@
   "plugins.hsr_adapter.panel.notSignedIn": "未ログイン",
   "plugins.hsr_adapter.panel.noCloudSra": "クラウド・スターレイルでは SRA を使用しません",
   "plugins.hsr_adapter.panel.stage": "ステージ",
+  "plugins.hsr_adapter.panel.skip": "周回しない",
   "plugins.hsr_adapter.panel.channel": "ステージの種類",
   "plugins.hsr_adapter.panel.echo": "歴戦余韻",
   "plugins.hsr_adapter.panel.weekday": "歴戦余韻の開始曜日",
