@@ -101,5 +101,9 @@
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "托管共享",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "脚本原生",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "账号独立",
-  "plugins.hsr_adapter.panel.pickListed": "请从列表中选择副本。"
+  "plugins.hsr_adapter.panel.pickListed": "请从列表中选择副本。",
+  "plugins.hsr_adapter.scripts.type.HSR": "HSR脚本",
+  "plugins.hsr_adapter.scripts.create.typeDesc.HSR": "三月七 / SRA 双脚本适配",
+  "plugins.hsr_adapter.edit.hsrListEmpty": "还没有条目",
+  "plugins.hsr_adapter.edit.hsrValueEmpty": "（空）"
 }

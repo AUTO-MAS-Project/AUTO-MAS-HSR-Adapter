@@ -101,5 +101,9 @@
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "Shared by managed accounts",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "Native configuration",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "Per account",
-  "plugins.hsr_adapter.panel.pickListed": "Select a stage from the list."
+  "plugins.hsr_adapter.panel.pickListed": "Select a stage from the list.",
+  "plugins.hsr_adapter.scripts.type.HSR": "HSR",
+  "plugins.hsr_adapter.scripts.create.typeDesc.HSR": "March7th / SRA dual-script support",
+  "plugins.hsr_adapter.edit.hsrListEmpty": "No entries yet",
+  "plugins.hsr_adapter.edit.hsrValueEmpty": "(empty)"
 }

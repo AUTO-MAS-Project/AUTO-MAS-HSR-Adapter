@@ -101,5 +101,9 @@
   "plugins.hsr_adapter.user.config.Info.Base.options.shared": "管理内で共有",
   "plugins.hsr_adapter.user.config.Info.Base.options.native": "スクリプトの設定",
   "plugins.hsr_adapter.user.config.Info.Base.options.independent": "アカウントごと",
-  "plugins.hsr_adapter.panel.pickListed": "一覧からステージを選択してください。"
+  "plugins.hsr_adapter.panel.pickListed": "一覧からステージを選択してください。",
+  "plugins.hsr_adapter.scripts.type.HSR": "HSR",
+  "plugins.hsr_adapter.scripts.create.typeDesc.HSR": "三月なのか / SRA の 2 種類に対応",
+  "plugins.hsr_adapter.edit.hsrListEmpty": "まだ項目がありません",
+  "plugins.hsr_adapter.edit.hsrValueEmpty": "（空）"
 }
