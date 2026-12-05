@@ -28,6 +28,7 @@
   "plugins.hsr_adapter.panel.notSignedIn": "未登录",
   "plugins.hsr_adapter.panel.noCloudSra": "云·星穹铁道不使用 SRA",
   "plugins.hsr_adapter.panel.stage": "副本",
+  "plugins.hsr_adapter.panel.skip": "不刷",
   "plugins.hsr_adapter.panel.channel": "副本类型",
   "plugins.hsr_adapter.panel.echo": "历战余响",
   "plugins.hsr_adapter.panel.weekday": "历战余响起始日",

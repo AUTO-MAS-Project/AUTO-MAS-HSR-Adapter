@@ -28,6 +28,7 @@
   "plugins.hsr_adapter.panel.notSignedIn": "Not signed in",
   "plugins.hsr_adapter.panel.noCloudSra": "Cloud Star Rail does not use SRA",
   "plugins.hsr_adapter.panel.stage": "Stage",
+  "plugins.hsr_adapter.panel.skip": "Skip",
   "plugins.hsr_adapter.panel.channel": "Stage type",
   "plugins.hsr_adapter.panel.echo": "Echo of War",
   "plugins.hsr_adapter.panel.weekday": "Echo of War start day",
