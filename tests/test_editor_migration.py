@@ -7,7 +7,6 @@ import pytest
 from app.models.config.plugin import PluginRecord, PluginRegistryCollection
 from auto_mas_core import Config, ConfigCollection, Plugin
 from fastapi import FastAPI
-from hsr_adapter import editor
 from hsr_adapter.adapter import HSRAdapter
 from hsr_adapter.config import HSRConfig, HSRUserConfig
 from httpx import ASGITransport, AsyncClient
@@ -80,38 +79,8 @@ async def test_old_hsr_account_roundtrip_and_sdk_partial_write():
 
 
 @pytest.mark.asyncio
-async def test_first_path_respects_previous_plugin_choice(monkeypatch, engine_services):
-    records = PluginRegistryCollection.build([PluginRecord])
-    await records.activate()
-    removed = []
-    monkeypatch.setattr(
-        editor,
-        "Config",
-        SimpleNamespace(
-            plugin_registry=records,
-            setting=SimpleNamespace(plugin=SimpleNamespace(uninstalled=removed)),
-        ),
-    )
-    assert editor._engine_state("M7A") == "missing"
-    removed.append("hsr_m7a")
-    assert editor._engine_state("M7A") == "manual"
-    assert editor._engine_state("SRA") == "missing"
-    uid = records.add(
-        PluginRecord, payload={"info": {"plugin_name": "hsr_sra", "enabled": False}}
-    )
-    await records.commit()
-    assert editor._engine_state("SRA") == "manual"
-    records[uid].info.enabled = True
-    await records[uid].commit()
-    assert editor._engine_state("SRA") == "manual"
-    records[uid].info.state = "enabled"
-    await records[uid].commit()
-    assert editor._engine_state("SRA") == "enabled"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("engine,other", [("M7A", "SRA"), ("SRA", "M7A")])
-@pytest.mark.parametrize("other_installed", [False, True])
+@pytest.mark.parametrize("other_state", ["missing", "disabled", "removed"])
 async def test_single_engine_editor_ignores_unavailable_engine_path(
     isolated_app_paths,
     engine_services,
@@ -119,7 +88,7 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
     tmp_path,
     engine,
     other,
-    other_installed,
+    other_state,
 ):
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     monkeypatch.delenv("M7A_DATA_DIR", raising=False)
@@ -148,13 +117,21 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
             }
         },
     )
-    if other_installed:
+    if other_state == "disabled":
         registry.add(
             PluginRecord,
             payload={"info": {"plugin_name": f"hsr_{other.lower()}", "enabled": False}},
         )
     await registry.commit()
     monkeypatch.setattr(Config, "plugin_registry", registry)
+    if other_state == "removed":
+        monkeypatch.setattr(
+            Config,
+            "setting",
+            SimpleNamespace(
+                plugin=SimpleNamespace(uninstalled=[f"hsr_{other.lower()}"])
+            ),
+        )
 
     scripts = ConfigCollection.build([HSRConfig])
     await scripts.activate()
@@ -193,7 +170,7 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
         data = response.json()
         assert data["engines"] == {
             engine: "enabled",
-            other: "manual" if other_installed else "missing",
+            other: "missing" if other_state == "missing" else "manual",
         }
         assert data["capabilities"]["configured_engines"] == ["M7A", "SRA"]
         assert data["capabilities"]["effective_engines"] == [engine]
