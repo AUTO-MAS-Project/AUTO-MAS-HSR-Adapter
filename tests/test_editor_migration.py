@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from app.config import config_manager
 from app.models.config.plugin import PluginRecord, PluginRegistryCollection
 from auto_mas_core import Config, ConfigCollection, Plugin
 from fastapi import FastAPI
@@ -192,3 +193,88 @@ async def test_single_engine_editor_ignores_unavailable_engine_path(
         assert response.status_code == 200, response.text
         assert getattr(script.users[uid].Control, engine)
         assert not getattr(script.users[uid].Control, other)
+
+
+@pytest.mark.asyncio
+async def test_editor_plan_source_and_echo_of_war_survive_account_reload(
+    isolated_app_paths, engine_services, monkeypatch, tmp_path
+):
+    install = tmp_path / "M7A"
+    install.mkdir()
+    (install / "March7th Assistant.exe").touch()
+    native_config = install / "config.yaml"
+    native_config.write_text("daily_enable: true\n", encoding="utf-8")
+    path = tmp_path / "hsr-scripts.yaml"
+    scripts = ConfigCollection.build([HSRConfig], file=path)
+    await scripts.activate()
+    sid = scripts.add(HSRConfig, payload={"Info": {"M7APath": install}})
+    await scripts.commit()
+    script = scripts[sid]
+    uid = script.users.add(HSRUserConfig, payload={"Info": {"Base": "native"}})
+    await script.users.commit()
+    account = script.users[uid]
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+    monkeypatch.setattr(Plugin, "validate_frontend_activation", lambda *_: object())
+    monkeypatch.setattr(Plugin, "frontend_block_pages", lambda _: ("account",))
+
+    app = FastAPI()
+    app.include_router(HSRAdapter.api_router)
+    headers = {
+        "x-plugin-ui-provider": "hsr_adapter",
+        "x-plugin-ui-activation": "test",
+        "x-plugin-ui-page": "account",
+        "x-plugin-ui-script": str(sid),
+        "x-plugin-ui-user": str(uid),
+    }
+    toggle = {"action": "toggle", "module": "Daily", "engine": "M7A"}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test/api/plugin/hsr_adapter",
+        headers=headers,
+    ) as client:
+        (await client.post("source", json={"mode": "shared"})).raise_for_status()
+        (
+            await client.post(
+                "plan", json={**toggle, "owner": "shared", "value": False}
+            )
+        ).raise_for_status()
+        assert script.TaskSwitch.Daily is False
+        assert account.TaskSwitch.Daily is True
+
+        (await client.post("source", json={"mode": "independent"})).raise_for_status()
+        view = (await client.get("account")).raise_for_status().json()
+        assert view["plan"]["TaskSwitch"]["Daily"] is True
+        rejected = await client.post(
+            "plan", json={**toggle, "owner": "shared", "value": True}
+        )
+        assert rejected.status_code == 409
+        assert script.TaskSwitch.Daily is False
+
+        (
+            await client.post(
+                "plan", json={**toggle, "owner": "independent", "value": False}
+            )
+        ).raise_for_status()
+        (await client.post("source", json={"mode": "shared"})).raise_for_status()
+        (
+            await client.post("plan", json={**toggle, "owner": "shared", "value": True})
+        ).raise_for_status()
+        assert account.TaskSwitch.Daily is False
+        assert native_config.read_text(encoding="utf-8") == "daily_enable: true\n"
+
+        (
+            await client.post("progress", json={"kind": "EchoOfWar", "completed": True})
+        ).raise_for_status()
+
+        await config_manager.flush()
+        config_manager.unregister_root(scripts)
+        restored = ConfigCollection.build([HSRConfig], file=path)
+        await restored.activate()
+        monkeypatch.setattr(Config, "ScriptConfig", restored)
+        view = (await client.get("account")).raise_for_status().json()
+        assert view["mode"] == "shared"
+        assert view["plan"]["TaskSwitch"]["Daily"] is True
+        assert restored[sid].users[uid].TaskSwitch.Daily is False
+        assert view["progress"]["EchoOfWarCompletedThisWeek"] is True
+        assert view["progress"]["EchoOfWarLastResetWeek"] == view["week"]
