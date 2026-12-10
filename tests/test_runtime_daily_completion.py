@@ -96,7 +96,7 @@ async def test_hsr_daily_count_and_account_status_after_retries(
             )
         monkeypatch.setattr(
             "hsr_adapter.tools.account_switch.client_executable_path",
-            lambda _config: game_path,
+            lambda _config, *, device=None: game_path,
         )
         monkeypatch.setattr("hsr_adapter.AutoProxy.HSR_GAME_READY_DELAY_SECONDS", 0)
 

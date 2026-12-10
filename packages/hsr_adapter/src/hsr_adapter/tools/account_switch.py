@@ -38,6 +38,7 @@ from hsr_adapter.shared.credentials import (
     user_needs_account_switch as user_needs_account_switch,
 )
 from hsr_adapter.shared.log_detect import has_screenshot_window_unavailable_output
+from hsr_adapter.shared.settings import HSREngine
 from hsr_adapter.shared.settings import (
     cloud_login_timeout_minutes as cloud_login_timeout_minutes,
 )
@@ -47,7 +48,6 @@ from hsr_adapter.shared.settings import (
 from hsr_adapter.shared.settings import cloud_use_paid_time as cloud_use_paid_time
 from hsr_adapter.shared.settings import is_cloud_platform as is_cloud_platform
 from hsr_adapter.shared.settings import resolve_game_platform as resolve_game_platform
-from hsr_adapter.shared.settings import HSREngine
 
 from ..engines import build_platform_m7a_patch as build_platform_m7a_patch
 from ..engines import (
@@ -237,10 +237,10 @@ def is_game_management_enabled(script_config: Any) -> bool:
     return True if value is None else bool(value)
 
 
-def resolve_game_executable_path(script_config: Any) -> Path:
+def resolve_game_executable_path(script_config: Any, *, device=None) -> Path:
     """从配置解析实际要启动的 StarRail.exe 路径。"""
 
-    raw_path = str(client_executable_path(script_config) or "").strip()
+    raw_path = str(client_executable_path(script_config, device=device) or "").strip()
     path = Path(raw_path) if raw_path else Path(HSR_GAME_PROCESS_NAME)
     if path.suffix.lower() == ".exe":
         return path
@@ -532,7 +532,9 @@ class HSRAccountSwitcher:
             )
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         process_name = HSR_GAME_PROCESS_NAME
 
         self._append_log(
@@ -586,7 +588,9 @@ class HSRAccountSwitcher:
             self._append_log("MAS 未管理游戏，跳过游戏启动、进程检查和窗口前置")
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         self.runtime.game_exe_path = game_exe_path
         process_name = HSR_GAME_PROCESS_NAME
         if process_name and await has_process_window(process_name):
@@ -647,7 +651,9 @@ class HSRAccountSwitcher:
             )
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         process_name = HSR_GAME_PROCESS_NAME
 
         self.runtime.game_exe_path = game_exe_path

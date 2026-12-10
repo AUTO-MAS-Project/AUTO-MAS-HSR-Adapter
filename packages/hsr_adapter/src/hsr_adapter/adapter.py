@@ -19,13 +19,6 @@ router.include_router(editor.router)
 router.include_router(api.router)
 
 
-def game_binding_enabled(config, patch):
-    game = patch.get("Game", {})
-    return bool(game.get("Enabled", config.Game.Enabled)) and (
-        game.get("Platform", config.Game.Platform) == "Client"
-    )
-
-
 class HSRAdapter(ScriptAdapterPlugin):
     script_type_key = "HSR"
     api_router = router
@@ -36,8 +29,6 @@ class HSRAdapter(ScriptAdapterPlugin):
         expander_class=HSRExpander,
         prefetch_check=HSRExpander.check_prefetch,
         activity_game="starrail",
-        game_kinds=("client",),
-        game_binding_enabled=game_binding_enabled,
         desktop_session_check=lambda config, elevated: None,
         restore_pools=tuple(RESTORE_POOLS),
         new_user_defaults=lambda: {"Info": {"Base": "native"}},

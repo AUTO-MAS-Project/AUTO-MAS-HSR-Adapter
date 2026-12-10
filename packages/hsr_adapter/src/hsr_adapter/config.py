@@ -8,7 +8,13 @@ from datetime import datetime
 from pathlib import Path as NativePath
 from typing import Annotated, ClassVar, Literal
 
-from auto_mas_core import DesktopSessionRunFields, ScriptEntry, UserEntry
+from auto_mas_core import (
+    AccountGameBinding,
+    DesktopSessionRunFields,
+    GameBinding,
+    ScriptEntry,
+    UserEntry,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -98,6 +104,20 @@ def _move_collection(data, old, new):
 
 
 class HSRUserConfig(UserEntry):
+    game: Annotated[
+        AccountGameBinding, ui(visibility=lambda entry: entry._game_visibility())
+    ] = Field(default_factory=AccountGameBinding)
+
+    def _game_visibility(self) -> UiVisibility:
+        script = self.parent.parent if self.parent is not None else None
+        return (
+            UiVisibility.SHOW
+            if script is not None
+            and script.Game.Enabled
+            and script.Game.Platform == "Client"
+            else UiVisibility.HIDE
+        )
+
     "HSR账号配置"
 
     ui_auto_save: ClassVar[bool] = True
@@ -506,6 +526,16 @@ class HSRUserConfig(UserEntry):
 
 
 class HSRConfig(ScriptEntry):
+    game: Annotated[
+        GameBinding,
+        ui(
+            visibility=lambda entry: (
+                UiVisibility.SHOW
+                if entry.Game.Enabled and entry.Game.Platform == "Client"
+                else UiVisibility.HIDE
+            )
+        ),
+    ] = Field(default_factory=GameBinding)
     "HSR配置"
 
     ui_auto_save: ClassVar[bool] = True
