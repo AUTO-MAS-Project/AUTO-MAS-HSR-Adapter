@@ -32,7 +32,7 @@ from typing import Any
 
 from auto_mas_core import AutoProxyWorker, UiVisibility, UserExpander
 from auto_mas_core.devices.task import acquire_configured_device
-from auto_mas_core.host.core import Config, GameManager, History, Notify, Publisher
+from auto_mas_core.host.core import Config, GameManager, Notify, Publisher
 from auto_mas_core.host.core_script_update import (
     ScriptUpdateRequest,
     auto_recover_script_install,
@@ -1035,16 +1035,14 @@ class HSRExpander(UserExpander[HSRConfig]):
                 except Exception as error:
                     await self.record_user_state(user, status="异常", reason=str(error))
                     try:
-                        await History.record(
-                            HistoryWrite(
+                        await self.history.save_user_history([HistoryWrite(
                                 time=datetime.now().astimezone(),
                                 username=user.info.name,
                                 script_name=self.script_info.info.name,
                                 status="error",
                                 message=f"账号游戏资源准备失败，未进入 HSR 执行：{error}",
                                 logs=self.script_info.current.log + str(error),
-                            )
-                        )
+                            )], script=self.script_info, user=user, log_warning=logger.warning, collect_attachments=False)
                     except Exception as failure:
                         logger.warning(f"资源准备失败历史保存失败：{failure}")
                     continue

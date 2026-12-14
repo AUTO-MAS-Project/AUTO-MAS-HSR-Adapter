@@ -17,13 +17,12 @@ ITEM = "ee14eacc-cd23-40b7-94a6-5dfdae217dcc"
 
 
 async def exercise(version: str, engines: list[str], first: bool) -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
     from app.api import scripts_router
     from app.config import config_manager
     from app.core import Config, Plugin
     from app.utils import io
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
 
     legacy = version == "v1.11"
 
@@ -95,7 +94,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         ).__module__.startswith("hsr_adapter.")
         assert (
             list(script.users.keys()) == [UUID(ACCOUNT)]
-            and script.Run.ExecutionSession == "desktop"
+            and script.execution_session.target == "child_session"
         )
         user = script.users[ACCOUNT]
         assert user.Info.Name == "迁移测试" and user.info.name == user.Info.Name
