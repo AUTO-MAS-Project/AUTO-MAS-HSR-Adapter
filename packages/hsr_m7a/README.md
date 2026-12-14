@@ -1,18 +1,24 @@
 <!-- auto-mas:i18n
 {
   "display_name_i18n": {
+    "de_DE": "HSR-M7A-Engine",
+    "sv_SE": "HSR:s M7A-motor",
     "zh_TW": "星鐵 三月七 引擎",
     "zh_CN": "星铁 三月七 引擎",
     "en": "HSR M7A engine",
     "ja": "崩壊：スターレイル 三月七 エンジン"
   },
   "description_i18n": {
+    "de_DE": "Verwendet M7A für verwaltete HSR-Konten.",
+    "sv_SE": "Använder M7A för hanterade HSR-konton.",
     "zh_TW": "為 HSR 託管提供腳本執行與配置。",
     "zh_CN": "为 HSR 托管提供脚本执行与配置。",
     "en": "Runs this engine for HSR managed accounts.",
     "ja": "HSR アカウント用の実行と設定を提供します。"
   },
   "tags_i18n": {
+    "de_DE": ["HSR", "Engine"],
+    "sv_SE": ["HSR", "Motor"],
     "zh_TW": ["星鐵","引擎"],
     "zh_CN": [
       "星铁",
