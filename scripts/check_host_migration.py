@@ -54,7 +54,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         script = {
             "Info": info,
             "Game": {"Enabled": False},
-            "Run": {"ExecutionSession": "desktop"},
+            "execution_session": {"target": "child_session"},
             **nested("UserData", indexed(ACCOUNT, "HSRUserConfig", user)),
         }
         old_file(
@@ -105,14 +105,17 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         )
         assert user.Data.ProxyTimes == 2
         assert str(Config.QueueConfig[QUEUE].QueueItem[ITEM].Info.ScriptId) == SCRIPT
+        from hsr_adapter.adapter import HSRAdapter
+
         app = FastAPI()
         app.include_router(scripts_router)
+        app.include_router(HSRAdapter.api_router)
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
             for endpoint in ("capabilities", "managed-config"):
                 response = await client.get(
-                    f"/api/scripts/hsr/{endpoint}",
+                    f"/api/plugin/hsr_adapter/tools/{endpoint}",
                     params={"scriptId": SCRIPT, "userId": ACCOUNT},
                 )
                 data = response.json()
@@ -128,7 +131,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
             assert payload.get("code") == 200 and ACCOUNT in payload["data"], payload
         await config_manager.flush()
         with sqlite3.connect(Config.database_path) as db:
-            assert db.execute("SELECT v FROM version").fetchone() == ("v2.2",)
+            assert db.execute("SELECT v FROM version").fetchone() == ("v2.3",)
         db.close()
         print(
             "HSR migration OK",
