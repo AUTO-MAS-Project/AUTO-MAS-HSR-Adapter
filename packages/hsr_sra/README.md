@@ -1,16 +1,19 @@
 <!-- auto-mas:i18n
 {
   "display_name_i18n": {
+    "zh_TW": "星鐵 SRA 引擎",
     "zh_CN": "星铁 SRA 引擎",
     "en": "HSR SRA engine",
     "ja": "崩壊：スターレイル SRA エンジン"
   },
   "description_i18n": {
+    "zh_TW": "為 HSR 託管提供腳本執行與配置。",
     "zh_CN": "为 HSR 托管提供脚本执行与配置。",
     "en": "Runs this engine for HSR managed accounts.",
     "ja": "HSR アカウント用の実行と設定を提供します。"
   },
   "tags_i18n": {
+    "zh_TW": ["星鐵","引擎"],
     "zh_CN": [
       "星铁",
       "引擎"
