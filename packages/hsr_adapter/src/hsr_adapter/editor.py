@@ -112,7 +112,7 @@ async def check_path(request: Request, body: EnginePath):
 
 @router.post("/install-engine")
 async def install_engine(request: Request, body: EngineInstallation):
-    from auto_mas_core.desktop_session import authenticated_local_tool
+    from auto_mas_core.execution_session import authenticated_local_tool
 
     from .installation import enable_engine
 

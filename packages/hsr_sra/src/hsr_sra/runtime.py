@@ -33,7 +33,6 @@ from typing import Any, Awaitable, Callable
 from auto_mas_core.host.task_client import client_executable_path
 from auto_mas_core.host.utils import ProcessManager, decode_bytes, get_logger, is_admin
 from auto_mas_core.host.utils import io as _utils_io
-from auto_mas_core.host.utils_common_process_session import desktop_process_target
 from hsr_adapter.shared.archive_labels import (
     build_sra_tasklist_description as build_sra_tasklist_description,
 )
@@ -638,18 +637,14 @@ class SRAProcessRegistry:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=build_sra_env(),
-            retain_desktop_descendants=True,
         )
-        remote = self._process_manager.desktop_process
-        if remote is not None:
-            return remote
         proc = self._process_manager.main_process
         if not isinstance(proc, asyncio.subprocess.Process):
             raise RuntimeError("SRA 子进程启动后未能被 ProcessManager 跟踪")
         return proc
 
     async def clear(self) -> None:
-        await self._process_manager.clear(keep_desktop_descendants=True)
+        await self._process_manager.clear()
 
     async def terminate_current_process(self) -> bool:
         if not await self._process_manager.is_running():
@@ -1178,7 +1173,7 @@ async def _communicate_sra_with_live_output(
         )
 
     wait_group = asyncio.gather(
-        proc.wait_exit() if desktop_process_target.get() is not None else proc.wait(),
+        proc.wait(),
         *read_tasks,
     )
     try:

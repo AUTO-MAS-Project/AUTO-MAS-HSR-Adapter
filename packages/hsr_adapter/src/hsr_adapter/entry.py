@@ -22,7 +22,7 @@ def plugin_entry(module: str, name: str):
     # 旧版 SDK 与新版同属 5.x；登记能力和内置托管归属决定能否交接。
     if not hasattr(ScriptTypeDecl, "new_user_defaults"):
         return HostUpgradeRequired
-    owner = Config.script_classes.get("HSR")
+    owner = getattr(Config, "script_classes", {}).get("HSR")
     if owner is not None and not issubclass(owner, ScriptEntry):
         return HostUpgradeRequired
     return getattr(import_module(module), name)
