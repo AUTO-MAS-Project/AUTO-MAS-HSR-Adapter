@@ -64,10 +64,10 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read
-    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@793dc74b70c6f4cbe1f48af8c90f7b6086169100
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@739b6c7ac603a2d23fcd364b661bb1ab78336f38
     with:
       wheel_artifact_name: mas-plugin-wheels
       # 固定到已验证的开发规则快照；发行门禁继续独立。
-      host_sha: 1892e6cc0e6c11607f0517e7bec0b655a830b26b
+      host_sha: 739b6c7ac603a2d23fcd364b661bb1ab78336f38
       enforcement: shadow
       release_mode: false
