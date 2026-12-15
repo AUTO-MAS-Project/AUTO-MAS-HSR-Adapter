@@ -30,8 +30,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from auto_mas_core import AutoProxyWorker, UserExpander
-from auto_mas_core.host.core import Config, Notify, Publisher
+from auto_mas_core import AutoProxyWorker, UiVisibility, UserExpander
+from auto_mas_core.devices.task import acquire_configured_device
+from auto_mas_core.host.core import Config, GameManager, Notify, Publisher
 from auto_mas_core.host.core_script_update import (
     ScriptUpdateRequest,
     auto_recover_script_install,
@@ -42,14 +43,15 @@ from auto_mas_core.host.models_notification_report import (
     TaskResultData,
     TaskResultReport,
 )
-from auto_mas_core.host.models_schema import WSTaskNoticeData
+from auto_mas_core.host.models_schema import HistoryWrite, WSTaskNoticeData
 from auto_mas_core.host.models_task import LogRecord, ScriptItem
 from auto_mas_core.host.services_common_update_prefetch import prefetch_paths
-from auto_mas_core.host.task_client import client_executable_path
+from auto_mas_core.host.task_client import ClientProcess
 from auto_mas_core.host.task_run_flow import begin_attempt, point
 from auto_mas_core.host.utils import TASK_MODE_ZH, get_logger, is_admin
 from auto_mas_core.host.utils import io as _utils_io
 from auto_mas_core.host.utils_common_fluxdown_cli import FluxdownCancelUnconfirmed
+from auto_mas_core.services import wait_until_settled
 
 from hsr_adapter.config import HSRConfig, HSRUserConfig
 
@@ -86,7 +88,6 @@ from .tools.account_switch import (
     is_cloud_platform,
     is_game_management_enabled,
     merge_cloud_last_login,
-    resolve_game_executable_path,
     restore_game_resolution_if_needed,
     stop_external_processes,
     user_needs_account_switch,
@@ -149,10 +150,8 @@ def _restore_path_from_backup(label: str, source: Path, backup: Path) -> None:
 class HSRExpander(UserExpander[HSRConfig]):
     """同一托管的引擎更新、原生备份和账号运行共用目录锁。"""
 
-    defer_game_session = True
-
-    def __init__(self, script_info: ScriptItem, config: HSRConfig):
-        super().__init__(script_info, config)
+    def __init__(self, script_info: ScriptItem, config: HSRConfig, *, device=None):
+        super().__init__(script_info, config, device=device)
         self.logs = HSRRunLog(script_info)
         self.runtime = HSRRuntimeState(log_lines=[], completion_writebacks=[])
         self._leases = AsyncExitStack()
@@ -581,8 +580,16 @@ class HSRExpander(UserExpander[HSRConfig]):
         return entry.Info.Status and entry.Info.RemainedDay != 0
 
     async def check(self) -> str | None:
+        users = tuple(self.script_info.users.values())
+        if self.account_group_scope is not None:
+            entries = await self._leases.enter_async_context(
+                self.account_group_scope(users)
+            )
+            self.group_entries = entries
+            self._leases.callback(self.group_entries.clear)
+            users = tuple(user for user in users if user.info.user_id in entries)
         self.accounts = await self._leases.enter_async_context(
-            self.lock_user_group(tuple(self.script_info.users.values()))
+            self.lock_user_group(users)
         )
         script_config = self.script_config
         await self._recover_previous_snapshot()
@@ -710,13 +717,6 @@ class HSRExpander(UserExpander[HSRConfig]):
                 "三月七会另起提权进程、脱离 MAS 跟踪并被判为失败；"
                 "建议以管理员身份运行 AUTO-MAS"
             )
-
-        if game_management_enabled and self.run_engines:
-            if not str(client_executable_path(script_config) or "").strip():
-                return "请设置游戏路径"
-            game_exe_path = resolve_game_executable_path(script_config)
-            if not game_exe_path.exists():
-                return f"游戏启动文件不存在：{game_exe_path}"
 
         try:
             if "M7A" in managed_engines:
@@ -949,7 +949,6 @@ class HSRExpander(UserExpander[HSRConfig]):
     async def prepare(self):
         """锁定配置并完成外部脚本的任务前准备。"""
 
-        await self.select_game_session()
         if not self.run_engines:
             return
         try:
@@ -1002,10 +1001,10 @@ class HSRExpander(UserExpander[HSRConfig]):
                 self._release_external_path_lock()
             raise
 
-    def build_worker(self, user, config):
+    def build_worker(self, user, config, *, device=None):
         if user.info.user_id in self.native_controls:
-            return HSRNativeWorker(self, user, config)
-        return HSRAutoProxyTask(self, user, config)
+            return HSRNativeWorker(self, user, config, device=device)
+        return HSRAutoProxyTask(self, user, config, device=device)
 
     async def dispatch_users(self, users):
         for user, config in self.accounts:
@@ -1021,19 +1020,52 @@ class HSRExpander(UserExpander[HSRConfig]):
                 )
                 continue
             try:
-                if self.game_session is not None:
-                    try:
-                        await self.game_session.select(config)
-                    except Exception as error:
-                        await self.game_session.release()
-                        await self.record_user_state(
-                            user, status="异常", reason=str(error)
+                ticket = None
+                try:
+                    if config._ui_visibility("game", "game_id") == UiVisibility.HIDE:
+                        device = None
+                    elif config.game.game_id == "@parent":
+                        device = self.device
+                    else:
+                        ticket, device = await acquire_configured_device(
+                            config,
+                            subscriber_id=self.task_info.uid,
+                            usage=f"{self.script_info.info.name} / {user.info.name}",
                         )
-                        continue
-                await self.spawn(self.build_worker(user, config))
+                except Exception as error:
+                    await self.record_user_state(user, status="异常", reason=str(error))
+                    try:
+                        await self.history.save_user_history([HistoryWrite(
+                                time=datetime.now().astimezone(),
+                                username=user.info.name,
+                                script_name=self.script_info.info.name,
+                                status="error",
+                                message=f"账号游戏资源准备失败，未进入 HSR 执行：{error}",
+                                logs=self.script_info.current.log + str(error),
+                            )], script=self.script_info, user=user, log_warning=logger.warning, collect_attachments=False)
+                    except Exception as failure:
+                        logger.warning(f"资源准备失败历史保存失败：{failure}")
+                    continue
+                if self.runtime.device is not device:
+                    await self._close_game_if_needed()
+                    self.runtime.game_started_by_mas = False
+                    self.runtime.game_launch_checked = False
+                self.runtime.game_process_manager = ClientProcess(device=device)
+                self.runtime.device = device
+                try:
+                    await self.spawn(self.build_worker(user, config, device=device))
+                finally:
+                    if ticket is not None:
+                        await self._close_game_if_needed()
+                        self.runtime.game_started_by_mas = False
             finally:
-                if self.game_session is not None:
-                    await self.game_session.release_account()
+                if ticket is not None:
+                    await wait_until_settled(
+                        asyncio.create_task(GameManager.unsubscribe(ticket))
+                    )
+                if ticket is not None:
+                    self.runtime.device = None
+                    self.runtime.game_process_manager = ClientProcess(device=None)
 
     def _reset_m7a_config_for_direct(self, user_name: str) -> None:
         """原生来源前把三月七 config.yaml 还原成本轮开始前的原样。
@@ -1340,8 +1372,8 @@ class HSRNativeWorker(AutoProxyWorker):
 
     mark_user_cancelled = False
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.hooks_started = False
         self.log_record = None

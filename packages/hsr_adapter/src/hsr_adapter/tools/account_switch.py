@@ -28,7 +28,6 @@ from typing import Any, Callable, Literal
 from auto_mas_core.host.task_client import client_executable_path
 from auto_mas_core.host.task_process_context import has_process_window
 from auto_mas_core.host.utils import ProcessInfo, get_logger, process
-from auto_mas_core.host.utils_common_process_session import desktop_process_target
 
 from hsr_adapter.shared.credentials import (
     check_user_credentials as check_user_credentials,
@@ -237,10 +236,10 @@ def is_game_management_enabled(script_config: Any) -> bool:
     return True if value is None else bool(value)
 
 
-def resolve_game_executable_path(script_config: Any) -> Path:
+def resolve_game_executable_path(script_config: Any, *, device=None) -> Path:
     """从配置解析实际要启动的 StarRail.exe 路径。"""
 
-    raw_path = str(client_executable_path(script_config) or "").strip()
+    raw_path = str(client_executable_path(script_config, device=device) or "").strip()
     path = Path(raw_path) if raw_path else Path(HSR_GAME_PROCESS_NAME)
     if path.suffix.lower() == ".exe":
         return path
@@ -532,7 +531,9 @@ class HSRAccountSwitcher:
             )
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         process_name = HSR_GAME_PROCESS_NAME
 
         self._append_log(
@@ -586,7 +587,9 @@ class HSRAccountSwitcher:
             self._append_log("MAS 未管理游戏，跳过游戏启动、进程检查和窗口前置")
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         self.runtime.game_exe_path = game_exe_path
         process_name = HSR_GAME_PROCESS_NAME
         if process_name and await has_process_window(process_name):
@@ -647,7 +650,9 @@ class HSRAccountSwitcher:
             )
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.runtime.device
+        )
         process_name = HSR_GAME_PROCESS_NAME
 
         self.runtime.game_exe_path = game_exe_path
@@ -732,10 +737,21 @@ class HSRAccountSwitcher:
 
         await self.ensure_game_started_by_mas()
         start_mode = resolve_sra_start_mode(user_config, user_name)
+        # 运行态在串行账号间共享；从本账号的句柄解析，不沿用上一个账号缓存的路径。
+        device = self.runtime.device
+        if not self.cloud and is_game_management_enabled(self.script_config):
+            game_executable = resolve_game_executable_path(
+                self.script_config, device=device
+            )
+        else:
+            game_executable = (
+                client_executable_path(self.script_config, device=device) or ""
+            )
         start_cfg = build_sra_start_game_config(
             self.script_config,
             user_config,
             mode=start_mode,
+            game_executable=game_executable,
         )
         temp_path = write_sra_temp_config(
             start_cfg,
@@ -809,9 +825,7 @@ class HSRAccountSwitcher:
             return False
 
         manager = self.runtime.game_process_manager
-        if manager.main_pid is None or (
-            desktop_process_target.get() is None and manager.main_hwnd is None
-        ):
+        if manager.main_pid is None or manager.main_hwnd is None:
             try:
                 await manager.search_process(
                     ProcessInfo(name=process_name),

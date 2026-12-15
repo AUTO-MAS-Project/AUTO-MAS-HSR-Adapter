@@ -178,9 +178,14 @@ class HSRAutoProxyTask(AutoProxyWorker):
     mark_user_cancelled = False
 
     def __init__(
-        self, expander: HSRExpander, user_item: UserItem, config: HSRUserConfig
+        self,
+        expander: HSRExpander,
+        user_item: UserItem,
+        config: HSRUserConfig,
+        *,
+        device=None,
     ):
-        super().__init__(expander, user_item, config)
+        super().__init__(expander, user_item, config, device=device)
         self.script_config = expander.script_config
         self.cur_user_item = user_item
         self.cur_user_config = config
@@ -340,7 +345,9 @@ class HSRAutoProxyTask(AutoProxyWorker):
             )
             return
 
-        game_exe_path = resolve_game_executable_path(self.script_config)
+        game_exe_path = resolve_game_executable_path(
+            self.script_config, device=self.device
+        )
         process_name = HSR_GAME_PROCESS_NAME
 
         self._append_log(f"账号「{user_name}」{reason}，正在由 MAS 重启游戏")

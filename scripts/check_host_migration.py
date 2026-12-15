@@ -17,13 +17,12 @@ ITEM = "ee14eacc-cd23-40b7-94a6-5dfdae217dcc"
 
 
 async def exercise(version: str, engines: list[str], first: bool) -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
     from app.api import scripts_router
     from app.config import config_manager
     from app.core import Config, Plugin
     from app.utils import io
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
 
     legacy = version == "v1.11"
 
@@ -95,7 +94,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         ).__module__.startswith("hsr_adapter.")
         assert (
             list(script.users.keys()) == [UUID(ACCOUNT)]
-            and script.Run.ExecutionSession == "desktop"
+            and script.execution_session.target == "child_session"
         )
         user = script.users[ACCOUNT]
         assert user.Info.Name == "迁移测试" and user.info.name == user.Info.Name
@@ -106,14 +105,17 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         )
         assert user.Data.ProxyTimes == 2
         assert str(Config.QueueConfig[QUEUE].QueueItem[ITEM].Info.ScriptId) == SCRIPT
+        from hsr_adapter.adapter import HSRAdapter
+
         app = FastAPI()
         app.include_router(scripts_router)
+        app.include_router(HSRAdapter.api_router)
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
             for endpoint in ("capabilities", "managed-config"):
                 response = await client.get(
-                    f"/api/scripts/hsr/{endpoint}",
+                    f"/api/plugin/hsr_adapter/tools/{endpoint}",
                     params={"scriptId": SCRIPT, "userId": ACCOUNT},
                 )
                 data = response.json()
@@ -129,7 +131,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
             assert payload.get("code") == 200 and ACCOUNT in payload["data"], payload
         await config_manager.flush()
         with sqlite3.connect(Config.database_path) as db:
-            assert db.execute("SELECT v FROM version").fetchone() == ("v2.2",)
+            assert db.execute("SELECT v FROM version").fetchone() == ("v2.4",)
         db.close()
         print(
             "HSR migration OK",
