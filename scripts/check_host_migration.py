@@ -54,7 +54,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
         script = {
             "Info": info,
             "Game": {"Enabled": False},
-            "execution_session": {"target": "child_session"},
+            "Run": {"ExecutionSession": "desktop"},
             **nested("UserData", indexed(ACCOUNT, "HSRUserConfig", user)),
         }
         old_file(
@@ -131,7 +131,7 @@ async def exercise(version: str, engines: list[str], first: bool) -> None:
             assert payload.get("code") == 200 and ACCOUNT in payload["data"], payload
         await config_manager.flush()
         with sqlite3.connect(Config.database_path) as db:
-            assert db.execute("SELECT v FROM version").fetchone() == ("v2.3",)
+            assert db.execute("SELECT v FROM version").fetchone() == ("v2.4",)
         db.close()
         print(
             "HSR migration OK",

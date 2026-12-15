@@ -737,10 +737,21 @@ class HSRAccountSwitcher:
 
         await self.ensure_game_started_by_mas()
         start_mode = resolve_sra_start_mode(user_config, user_name)
+        # 运行态在串行账号间共享；从本账号的句柄解析，不沿用上一个账号缓存的路径。
+        device = self.runtime.device
+        if not self.cloud and is_game_management_enabled(self.script_config):
+            game_executable = resolve_game_executable_path(
+                self.script_config, device=device
+            )
+        else:
+            game_executable = (
+                client_executable_path(self.script_config, device=device) or ""
+            )
         start_cfg = build_sra_start_game_config(
             self.script_config,
             user_config,
             mode=start_mode,
+            game_executable=game_executable,
         )
         temp_path = write_sra_temp_config(
             start_cfg,

@@ -264,8 +264,10 @@ def build_sra_start_game_config(
     user_config,
     name: str = "_mas_temp_start",
     mode: str = "switch",
+    *,
+    game_executable: str | Path | None = None,
 ) -> dict:
-    """构造只启用 SRA StartGameTask 的配置。"""
+    """构造只启用 SRA StartGameTask 的配置，优先使用本轮客户端路径。"""
 
     if mode not in ("switch", "remembered"):
         raise ValueError(
@@ -275,7 +277,9 @@ def build_sra_start_game_config(
     config = _build_sra_base_config(name)
     config["startGame"]["enabled"] = True
     config["startGame"]["game.channel"] = SRA_GAME_CHANNEL_CLIENT
-    config["startGame"]["game.path"] = str(client_executable_path(script_config) or "")
+    if game_executable is None:
+        game_executable = client_executable_path(script_config)
+    config["startGame"]["game.path"] = str(game_executable or "")
     config["startGame"]["game.useGlobalPath"] = False
 
     if mode == "remembered":

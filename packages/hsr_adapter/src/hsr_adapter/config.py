@@ -782,9 +782,23 @@ class HSRConfig(ScriptEntry):
         return cls._sdk_patch(data)
 
     async def _activate_from_payload(self, payload, *, regenerate_uuids=False):
-        await super()._activate_from_payload(
-            self.normalize_payload(payload), regenerate_uuids=regenerate_uuids
-        )
+        data = self.normalize_payload(payload)
+        run = data.get("Run")
+        if (
+            isinstance(run, dict)
+            and run.get("ExecutionSession") == "desktop"
+            and "execution_session" not in data
+        ):
+            # 只抢救未接管的 5.10.0-beta.1 旧档。空清单也是旧默认值；
+            # LegacyMigrated 标记可分辨清单是否已经接管（包括移除最后一项）。
+            from auto_mas_core import Config
+
+            legacy = Config.setting.DesktopSession
+            if not (
+                legacy.LegacyMigrated or legacy.QueueSessionsMigrated or legacy.Targets
+            ):
+                data["execution_session"] = {"target": "child_session"}
+        await super()._activate_from_payload(data, regenerate_uuids=regenerate_uuids)
 
     @virtual_field("ui.hints")
     def _get_ui_hints(self):
