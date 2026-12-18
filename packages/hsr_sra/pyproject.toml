@@ -15,8 +15,8 @@ keywords = ["auto-mas-plugin", "auto-mas-id:hsr_sra"]
 dependencies = ["auto-mas-core==5.10.0b2.dev5", "auto-mas-hsr-adapter>=0.1,<0.2"]
 
 [project.urls]
-Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-HSR-Adapter"
-Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-HSR-Adapter/issues"
+Repository = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-hsr"
+Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-hsr/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
